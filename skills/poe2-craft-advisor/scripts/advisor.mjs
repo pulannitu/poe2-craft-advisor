@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { baselineDir, json, loadEngine, pin, requireValue } from './runtime.mjs';
+import { baselineDir, loadEngine, pin, requireValue } from './runtime.mjs';
 import { join } from 'node:path';
 import { manage, snapshot } from './snapshots.mjs';
 import { market } from './market.mjs';
@@ -264,7 +264,9 @@ export async function advise(req, marketDir = undefined) {
 // 从标准输入或参数指定的文件读取一次请求，失败时返回非零状态和结构化原因。
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const req = process.argv[2] ? json(process.argv[2]) : JSON.parse(readFileSync(0, 'utf8'));
+    // 文件与标准输入统一按 UTF-8 解码，只移除编辑器可能写入的首个字节顺序标记。
+    const input = readFileSync(process.argv[2] || 0, 'utf8');
+    const req = JSON.parse(input.replace(/^\uFEFF/, ''));
     console.log(JSON.stringify(await advise(req), null, 2));
   } catch (error) {
     console.error(JSON.stringify({ error: error.message }));

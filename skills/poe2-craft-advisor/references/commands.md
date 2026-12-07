@@ -1,6 +1,12 @@
 # 调用参考
 
-在 Skill 目录运行。以下命令在引擎安装后即可离线复核。
+在 Skill 目录运行。Windows PowerShell 和 cmd.exe 用户可将下面的内容以 UTF-8 保存为 `request.json`，然后运行 `node scripts/advisor.mjs "request.json"`。文件名含空格时保留双引号。
+
+```json
+{"action":"lookup","base":"戒指","level":81,"mod":"火抗"}
+```
+
+以下是适用于 macOS 或 Linux 的 shell 管道示例，安装引擎后可离线复核。
 
 ```sh
 echo '{"action":"lookup","base":"戒指","level":81,"mod":"火抗"}' | node scripts/advisor.mjs

@@ -1,6 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -229,6 +229,35 @@ test('AT-07 真实 CLI 问法与有限时间搜索', async () => {
   assert.equal(r.region, 'international');
   assert.equal(r.version, '0.5.0');
   if (r.plans.length) assert.ok(r.bestKnownCostUpper >= 0);
+});
+
+// 使用临时请求文件和标准输入核对编码边界，断言真实 CLI 的结果和退出状态。
+test('中文 JSON 文件和标准输入兼容 UTF-8 BOM', (t) => {
+  const cli = 'scripts/advisor.mjs';
+  const path = join(temp(t), '中文 请求.json');
+  const request = JSON.stringify({ ...ring, action: 'lookup', mod: '火抗' });
+
+  // 含空格的文件名与管道请求应得到完全相同的中文词缀查询结果。
+  const expected = execFileSync(process.execPath, [cli], { input: request, encoding: 'utf8' });
+  assert.equal(JSON.parse(expected).mods[0].tiers.at(-1).ilvl, 82);
+  for (const input of [request, '\uFEFF' + request]) {
+    writeFileSync(path, input);
+    assert.equal(execFileSync(process.execPath, [cli, path], { encoding: 'utf8' }), expected);
+    assert.equal(execFileSync(process.execPath, [cli], { input, encoding: 'utf8' }), expected);
+  }
+
+  // 空文档、多余的标记和损坏的 JSON 均需保留原有的结构化报错。
+  for (const input of ['', '\uFEFF', '\uFEFF\uFEFF' + request, '{']) {
+    const result = spawnSync(process.execPath, [cli], { input, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.ok(JSON.parse(result.stderr).error);
+  }
+
+  // 字符串内部的标记属于用户数据，区服名被改变后应进入业务校验。
+  const input = JSON.stringify({ ...JSON.parse(request), region: 'inter\uFEFFnational' });
+  const result = spawnSync(process.execPath, [cli], { input, encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stderr).error, '当前仅支持国际服');
 });
 
 test('AT-08 缓存一小时、强刷、上游未变、失败与新联盟', async (t) => {
