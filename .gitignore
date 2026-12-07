@@ -125,6 +125,10 @@ dist
 # TernJS port file
 .tern-port
 
+# 本地编辑器配置目录
+.idea/
+.vscode/
+
 # Stores Visual Studio Code versions used for testing Visual Studio Code extensions
 .vscode-test
 
