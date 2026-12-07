@@ -1,0 +1,122 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, rmdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { baselineDir, json, publish, requireValue, runtime } from './runtime.mjs';
+
+const hour = 3600000;
+
+/** 检查报价的联盟、版本、日期和正数价格，返回是否适用于本次估算。 */
+function matches(sheet, request) {
+  return (
+    sheet?.league === request.league &&
+    sheet.patch === request.version &&
+    sheet.unit === 'exalt-equivalent' &&
+    Number.isFinite(Date.parse(sheet.updated)) &&
+    sheet.prices &&
+    typeof sheet.prices === 'object' &&
+    [sheet.prices, sheet.omens ?? {}, sheet.bones ?? {}].every((group) =>
+      Object.values(group).every((n) => Number.isFinite(n) && n > 0)
+    )
+  );
+}
+
+/** 同步发布同一个联盟的成功检查，避免并发响应颠倒行情或检查时间。 */
+function saveChecked(dir, key, request, sheet, now) {
+  const incoming = { checkedAt: now, sheet };
+  mkdirSync(dir, { recursive: true });
+  const lock = join(dir, key + '.lock');
+  try {
+    mkdirSync(lock);
+  } catch (error) {
+    if (error.code === 'EEXIST') return incoming;
+    throw error;
+  }
+  try {
+    const path = join(dir, key);
+    const latest = existsSync(path) ? json(path) : null;
+    // 相同采样日期以最近一次检查为准，较老的采样始终保留在后面。
+    if (latest && matches(latest.sheet, request)) {
+      const delta = Date.parse(latest.sheet.updated) - Date.parse(sheet.updated);
+      if (delta > 0 || (delta === 0 && latest.checkedAt > now)) incoming.sheet = latest.sheet;
+      incoming.checkedAt = Math.max(now, latest.checkedAt);
+    }
+    publish(dir, key, incoming);
+    return incoming;
+  } finally {
+    rmdirSync(lock);
+  }
+}
+
+/** 读取同联盟行情；可注入时钟和网络以验证过期、强刷、断网和联盟隔离。 */
+export async function market(request, dir = join(runtime, 'market'), now = Date.now(), fetcher = fetch) {
+  requireValue(
+    typeof request.league === 'string' && request.league.trim(),
+    '成本查询需要国际服交易联盟英文名'
+  );
+  const key =
+    createHash('sha256')
+      .update(JSON.stringify(['international', request.version, request.league]))
+      .digest('hex') + '.json';
+  const path = join(dir, key);
+  let cached = existsSync(path) ? json(path) : null;
+  if (cached && !matches(cached.sheet, request)) cached = null;
+  let status = 'cached',
+    detail;
+  // 离线时固定提交中的历史快照仅用作同版本、同联盟的后备价。
+  if (request.offline || request.refresh || !cached || now - cached.checkedAt >= hour) {
+    try {
+      if (request.offline) throw new Error('离线模式');
+      const url =
+        'https://raw.githubusercontent.com/Dboire9/POE2_HTC/main/data/patches/' +
+        encodeURIComponent(request.version) +
+        '/prices.json';
+      const response = await fetcher(url, { signal: AbortSignal.timeout(8000) });
+      requireValue(response.ok, 'HTTP ' + response.status);
+      const sheet = await response.json();
+      requireValue(matches(sheet, request), '上游没有匹配该版本和联盟的有效行情');
+      // 网络请求可能交错，较旧的行情不能覆盖较新的采样。
+      cached = saveChecked(dir, key, request, sheet, now);
+      status = 'checked';
+    } catch (error) {
+      const fallback = cached?.sheet ?? json(join(baselineDir, 'prices.json'));
+      cached = matches(fallback, request) ? { sheet: fallback, checkedAt: cached?.checkedAt ?? null } : null;
+      status = cached ? 'historical' : 'missing';
+      detail = error.message;
+    }
+  }
+  // 用户输入只作用于当前计算，避免污染后续询价。
+  const sheet = structuredClone(
+    cached?.sheet ?? { prices: {}, omens: {}, bones: {}, league: request.league, patch: request.version }
+  );
+  const overrides = request.overrides ?? {};
+  for (const [group, entries] of Object.entries(overrides)) {
+    requireValue(
+      ['prices', 'omens', 'bones'].includes(group) &&
+        entries &&
+        typeof entries === 'object' &&
+        !Array.isArray(entries),
+      '行情覆盖需按 prices、omens 或 bones 分组'
+    );
+    for (const [id, value] of Object.entries(entries)) {
+      requireValue(
+        id && !['__proto__', 'constructor', 'prototype'].includes(id) && Number.isFinite(value) && value > 0,
+        '无效兑换价 ' + id
+      );
+      (sheet[group] ??= {})[id] = value;
+    }
+  }
+  return {
+    sheet,
+    info: {
+      status,
+      detail,
+      league: request.league,
+      quoteDate: sheet.updated ?? null,
+      checkedAt: cached?.checkedAt ? new Date(cached.checkedAt).toISOString() : null,
+      source: sheet.source ?? null,
+      unit: 'exalt-equivalent',
+      caveat: sheet.caveat,
+      overrides,
+    },
+  };
+}
