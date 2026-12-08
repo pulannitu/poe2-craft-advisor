@@ -1,20 +1,69 @@
-# PoE2 工艺顾问
+<h1 align="center">PoE2 Craft Advisor</h1>
 
-国际服中文 Codex Skill，复用 POE2HTC 做装备和碑牌的概率、路线、预算与半成品估值。当前附带可复现的 0.5.0 引擎基准。
+<p align="center"><strong>《流放之路 2》装备与碑牌打造顾问</strong></p>
 
-开发、验证和安装都使用 `skills/poe2-craft-advisor/`。验证时可让 agent 直接读取包内的 [SKILL.md](skills/poe2-craft-advisor/SKILL.md)。安装时向目标 agent 的安装器指定这个子目录，或将整个子目录复制到该 agent 支持的技能目录。
+<p align="center">
+  <a href="skills/poe2-craft-advisor/SKILL.md"><img src="https://img.shields.io/badge/Agent-Skill-48576a" alt="Agent Skill"></a>
+  <a href="skills/poe2-craft-advisor/references/updates.md"><img src="https://img.shields.io/badge/PoE2-0.5.0_baseline-8a632e" alt="PoE2 数据基准 0.5.0"></a>
+  <a href="skills/poe2-craft-advisor/package.json"><img src="https://img.shields.io/badge/Node.js-24.x-417e38" alt="Node.js 24.x"></a>
+</p>
 
-准备 Git 和 Node 24（至少 24.19.0），在仓库根目录执行以下命令。
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md" lang="en">English</a>　|　<a href="#快速开始">快速开始</a> · <a href="skills/poe2-craft-advisor/references/commands.md">调用参考</a></p>
+
+## 项目简介
+
+PoE2 Craft Advisor 基于 [POE2HTC](https://github.com/Dboire9/POE2_HTC) 的打造引擎。POE2HTC 负责计算词缀命中率和搜索打造路线。你可以把游戏里复制的物品贴给 Agent，顾问会解析已有词缀，并结合你的目标、预算和联盟行情，比较下一步怎么做、预计要花多少通货。
+
+- **装备打造**　查询底材在指定物等下可出的词缀与阶级，从白底或已有装备出发，比较单步命中率、期望通货消耗和预算内完成的概率。
+- **碑牌打造**　为目标词缀组合比较打造策略，查看后续投入和停手条件。
+- **半成品估值**　估算回本价，用同联盟的可比挂单或成交记录衡量继续加工的收益。成本统一折算为崇高石。
+
+## 快速开始
+
+需要 Git 和 Node.js 24（24.19.0 或更高的 24.x 版本）。
+
+1. 将 [poe2-craft-advisor](skills/poe2-craft-advisor/) 整个目录安装到 Agent 的技能目录。使用安装器时，选择仓库中的这个子目录。
+2. 进入安装后的目录，运行 `npm run setup` 下载固定版本的引擎。初始化后即可离线查询词缀和计算单步概率。
+3. 向 Agent 提问。例如：
+
+   > 物等 82 的白戒指，用一颗普通蜕变石点出 T1 火抗的概率是多少？
+
+在 0.5.0 基准数据下，这一手的命中率约为 **0.64%**。要分析已有装备，在游戏内按 `Ctrl+C` 复制物品并贴进对话。涉及价格时请一并给出国际服交易联盟，方便核对行情。
+
+## 命令行示例
+
+也可以直接调用脚本。在仓库根目录执行：
 
 ```sh
 cd skills/poe2-craft-advisor
 npm run setup
 ```
 
-将以下内容以 UTF-8 保存为当前 Skill 目录下的 `request.json`，然后执行 `node scripts/advisor.mjs request.json`。此用法适用于 Windows PowerShell、cmd.exe 和 macOS 终端。
+将以下请求以 UTF-8 保存为当前目录的 `request.json`：
 
 ```json
-{"action":"probability","base":"戒指","level":82,"targets":[{"mod":"火抗","tier":"T1"}]}
+{
+  "action": "probability",
+  "version": "0.5.0",
+  "base": "戒指",
+  "level": 82,
+  "currency": "transmute",
+  "targets": [{ "mod": "火抗", "tier": "T1" }]
+}
 ```
 
-在 Skill 目录执行 `npm ci`、`npm run typecheck` 和 `npm test` 可完成开发校验。安装引擎后，固定样本测试支持离线运行。
+```sh
+node scripts/advisor.mjs request.json
+```
+
+返回的 `total` 约为 `0.00638549`，即上例的单次命中率。比较不同赛季的结果时，检查输出中的游戏数据版本、交易联盟和行情采样日期。游戏数据与行情分别更新，具体流程见[版本导入说明](skills/poe2-craft-advisor/references/updates.md)。
+
+## 本地开发
+
+在已完成引擎初始化的技能目录安装开发依赖，并运行类型检查与测试：
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
