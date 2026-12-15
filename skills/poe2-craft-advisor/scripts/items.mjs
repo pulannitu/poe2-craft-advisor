@@ -1,7 +1,13 @@
-import { requireValue } from './runtime.mjs';
+import { release, requireValue } from './runtime.mjs';
 
 // 中文常用叫法对应上游稳定标识，其余名称通过当前版本数据查找。
 const bases = {
+  塔盾: 'Tower_Shields',
+  轻盾: 'Bucklers',
+  法器: 'Foci',
+  匕首: 'Daggers',
+  单手剑: 'One_Hand_Swords',
+  双手剑: 'Two_Hand_Swords',
   戒指: 'Rings',
   金光戒指: 'Gold Ring',
   黄金戒指: 'Gold Ring',
@@ -38,6 +44,10 @@ const attributes = {
   敏智: 'dex_int',
 };
 const fields = {
+  投射物速度: 'ProjectileSpeed',
+  暴击率: 'CriticalStrikeChance',
+  全部法术技能等级: '+# to Level of all Spell Skills',
+  护甲: 'LocalPhysicalDamageReductionRating',
   生命: 'IncreasedLife',
   最大生命: 'IncreasedLife',
   最大魔力: 'IncreasedMana',
@@ -70,6 +80,8 @@ const words = {
   破裂物品: 'Fractured Item',
 };
 const stats = {
+  投射物速度: ' increased Projectile Speed',
+  全部法术技能等级: ' to Level of all Spell Skills',
   最大生命: ' to maximum Life',
   最大魔力: ' to maximum Mana',
   火焰抗性: ' to Fire Resistance',
@@ -109,7 +121,12 @@ function translate(raw) {
 }
 
 /** 按当前底材池列出可用词缀，返回去重后的标识。 */
-export function modIds(base) {
+export function modIds(base, rune = undefined) {
+  if (rune !== undefined) {
+    const pool = base.pools.rune?.[rune];
+    requireValue(pool?.prefixes && pool?.suffixes, '该底材没有指定符文 ' + rune);
+    return [...pool.prefixes, ...pool.suffixes];
+  }
   return [
     ...new Set(
       ['normal', 'desecrated', 'essence'].flatMap((k) => [
@@ -121,10 +138,11 @@ export function modIds(base) {
 }
 
 /** 从底材限定的候选中解析标识或中英文简称，歧义时列出原文与候选。 */
-export function modFor(data, base, input) {
+export function modFor(data, base, input, rune = undefined) {
   requireValue(typeof input === 'string' && input.trim(), '需要词缀名称');
-  const key = fields[input] ?? input;
-  const ids = modIds(base).filter(
+  const key = data.modAliases?.get(input) ?? fields[input] ?? input;
+  const pool = modIds(base, rune);
+  const ids = pool.includes(key) ? [key] : pool.filter(
     (id) =>
       id === key ||
       id.split('/').at(-1) === key ||
@@ -165,26 +183,31 @@ export function itemContext(engine, data, req) {
   const index = engine.baseNameIndex(data);
   const names = req.base ? [req.base] : [...(parsed?.nameLines ?? [])].reverse();
   let ids = [];
+  // 精确名称可以属于多个池，保留所有候选，不降级成类名搜索。
+  const resolve = (key) => data.bases.has(key) ? [key] : index.get(key.toLowerCase()) ??
+    (data.renamedBases?.has(key) ? [data.renamedBases.get(key)] : engine.findBaseInName(index, key).ids);
   for (const name of names) {
     const key = bases[name] ?? name;
-    ids = data.bases.has(key) ? [key] : engine.findBaseInName(index, key).ids;
+    ids = resolve(key);
     if (!ids.length) {
       for (const [zh, category] of Object.entries(equipment)) {
         if (name === zh)
-          ids = [...data.bases.keys()].filter((id) => id === category || id.startsWith(category + '_'));
+          ids = [...data.bases.keys()].filter((id) => id === category || id.startsWith(category + '_') ||
+            (category === 'Shields' && ['Tower_Shields', 'Targes', 'Crest_Shields'].includes(id)));
         for (const [attr, suffix] of Object.entries(attributes)) {
           const candidate = category + '_' + suffix;
-          if (name === attr + zh && data.bases.has(candidate)) ids = [candidate];
+          if (name === attr + zh) ids = resolve(candidate);
         }
       }
     }
     if (ids.length) break;
   }
-  requireValue(ids.length === 1, '未知或歧义底材 ' + names.join(' / ') + '。候选 ' + ids.join(', '));
+  requireValue(ids.length === 1, '未知或歧义底材 ' + names.join(' / ') + '。候选 ' + ids.join(', ') +
+    (data.supplementHint ? '。' + data.supplementHint : ''));
   const base = data.bases.get(ids[0]);
   if (parsed && req.base) {
     const claims = parsed.nameLines.flatMap((name) =>
-      data.bases.has(name) ? [name] : engine.findBaseInName(index, name).ids
+      resolve(name)
     );
     requireValue(!claims.length || claims.includes(base.id), '指定底材与复制文本冲突');
   }
@@ -211,6 +234,14 @@ export function itemContext(engine, data, req) {
     const options =
       match?.modIds.flatMap((id) =>
         (match.tiersOf.get(id) ?? [])
+          // 上游对无区间的固定数字也会做模板匹配。仅排除同模板中明确冲突的固定值。
+          .filter(() => {
+            const text = data.mods.get(id).text;
+            if (!data.essenceMap || !text || text.includes('#')) return true;
+            const actual = group.lines.join('\n');
+            const numbers = /\d+(?:\.\d+)?/g;
+            return text.replace(numbers, '#') !== actual.replace(numbers, '#') || text === actual;
+          })
           .filter((t) => !group.tierName || group.tierName === t)
           .filter(
             () =>
@@ -237,6 +268,7 @@ export function itemContext(engine, data, req) {
     requireValue(tier.ilvl <= level, '已有词缀超过物等 ' + m.id);
     // 亵渎也可放置普通池词缀，同一件物品只能保有一个这样的标记。
     const desecrated = a.desecrated || m.source === 'desecrated';
+    requireValue(data.patch !== release || !desecrated || !a.fractured, '亵渎词缀不可破裂');
     requireValue(!desecrated || !start.desecrated, '已有多个亵渎词缀，请核对物品');
     start[m.type === 'prefix' ? 'prefixes' : 'suffixes'].push({
       modId: m.id,
@@ -257,6 +289,8 @@ export function itemContext(engine, data, req) {
       });
     }
   }
+  if (data.patch === release && start.desecrated)
+    unresolved.push({ lines: rawLines, reason: '1.0 亵渎词缀尚未核验' });
   const limits = engine.limitsOf(base);
   for (const side of ['prefixes', 'suffixes'])
     requireValue(
@@ -270,5 +304,63 @@ export function itemContext(engine, data, req) {
     ).length,
     '已有词缀家族互斥'
   );
-  return { base, start, unresolved };
+  // 独有底材和仅在历史表出现的实物名都保留来源，避免沿用主池的计算权限。
+  const lookupOnly = data.localIds?.has(base.id) || [...names, ...parsed?.nameLines ?? []].some((name) =>
+    [...data.localNames ?? []].some((v) => name.toLowerCase().includes(v.toLowerCase())));
+  return { base, start, unresolved, lookupOnly };
+}
+
+/** 提取单条词缀的结构，返回可直接对照的槽位、家族、文字和阶级。 */
+function shape(mod) {
+  return JSON.stringify([mod.type, mod.family, mod.text, mod.tiers.map((t) => [t.name, t.ilvl, t.ranges])]);
+}
+
+/** 按记录扩展请求内的查询索引，原始主池和普通计算分母保持独立。 */
+export function extendIndex(data, supplement, essences) {
+  data.renamedBases.set('One_Hand_Swords', 'OneHand_Swords');
+  data.renamedBases.set('Two_Hand_Swords', 'TwoHand_Swords');
+  data.localIds = new Set();
+  data.localNames = new Set();
+  data.modAliases = new Map();
+  data.essenceMap = new Map();
+  // 从确定性映射反查可用精华及等级，不能用词缀文字猜测消耗。
+  for (const { name, tiers } of essences.essences) {
+    for (const [level, ids] of Object.entries(tiers)) {
+      for (const id of ids) data.essenceMap.set(id, [...data.essenceMap.get(id) ?? [], { name, level }]);
+    }
+  }
+  // 新安装仅接受同一已核对摘要的主表中的完整标识和已复核的旧池前缀。
+  for (const [from, to] of data.renamedBases) {
+    for (const id of Object.values(data.bases.get(to).pools.normal).flat())
+      data.modAliases.set(from + '/' + id.split('/').at(-1), id);
+  }
+  if (!supplement) {
+    data.supplementHint = '缺本地补充。准备旧来源后运行 node scripts/prepare-patch.mjs 2026-12-13 和 npm run setup，再按摘要切换';
+    return;
+  }
+  const localMods = new Map(supplement.mods.map((m) => [m.id, m]));
+  for (const old of supplement.items) {
+    const main = data.bases.get(data.renamedBases.get(old.id) ?? old.id);
+    if (!main) {
+      // 独有池保留原始查询信息，显示未知权重，不向主池添加任何词缀。
+      data.bases.set(old.id, old);
+      data.localIds.add(old.id);
+      for (const id of modIds(old)) {
+        const mod = localMods.get(id);
+        requireValue(!data.mods.has(id), '补充词缀冲突 ' + id);
+        data.mods.set(id, { ...mod, tiers: mod.tiers.map((t) => ({ ...t, weight: null })) });
+      }
+      continue;
+    }
+    const extras = old.bases.filter((v) => !main.bases.includes(v));
+    for (const name of extras) data.localNames.add(name);
+    if (extras.length) data.bases.set(main.id, { ...main, bases: [...main.bases, ...extras] });
+    // 法杖与长杖按所属池分别检查，只为唯一且结构一致的候选建立别名。
+    for (const id of modIds(old)) {
+      const matches = Object.values(main.pools.normal).flat().filter((next) =>
+        next.split('/').at(-1) === id.split('/').at(-1) && shape(localMods.get(id)) === shape(data.mods.get(next)));
+      requireValue(matches.length === 1, '历史词缀映射不唯一 ' + id);
+      data.modAliases.set(id, matches[0]);
+    }
+  }
 }

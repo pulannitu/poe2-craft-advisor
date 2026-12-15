@@ -10,7 +10,13 @@
 
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md" lang="en">English</a>　|　<a href="#快速开始">快速开始</a> · <a href="skills/poe2-craft-advisor/references/commands.md">调用参考</a></p>
 
-## 项目简介
+## 国际服 1.0 支持范围
+
+运行 `npm run setup` 后，新安装可直接指定 `"version":"1.0.0"`。已有 1.0 安装按[迁移与回退说明](skills/poe2-craft-advisor/references/updates.md)用候选摘要切换。无版本、无已知联盟时默认快照保持不变。
+
+新版支持白底与已有物品的普通加词缀概率、受限路线、预算和同联盟估值。概率分为模型已核验、估算和暂不可算。可达分母存在未知权重时不给数值。精华、完美精华、亵渎、符文及三类碑牌只支持查询。详见[命令与示例](skills/poe2-craft-advisor/references/commands.md)。
+
+## 历史 0.5.0 功能
 
 PoE2 Craft Advisor 基于 [POE2HTC](https://github.com/Dboire9/POE2_HTC) 的打造引擎。POE2HTC 负责计算词缀命中率和搜索打造路线。你可以把游戏里复制的物品贴给 Agent，顾问会解析已有词缀，并结合你的目标、预算和联盟行情，比较下一步怎么做、预计要花多少通货。
 
@@ -23,12 +29,12 @@ PoE2 Craft Advisor 基于 [POE2HTC](https://github.com/Dboire9/POE2_HTC) 的打�
 需要 Git 和 Node.js 24（24.19.0 或更高的 24.x 版本）。
 
 1. 将 [poe2-craft-advisor](skills/poe2-craft-advisor/) 整个目录安装到 Agent 的技能目录。使用安装器时，选择仓库中的这个子目录。
-2. 进入安装后的目录，运行 `npm run setup` 下载固定版本的引擎。初始化后即可离线查询词缀和计算单步概率。
+2. 在安装目录运行 `npm run setup` 下载并校验三个固定引擎。之后普通查询和单步概率可离线使用。
 3. 向 Agent 提问。例如：
 
-   > 物等 82 的白戒指，用一颗普通蜕变石点出 T1 火抗的概率是多少？
+   > 用国际服 1.0 数据，物等 82 的白戒指，用一颗普通蜕变石点出 T1 火抗的概率是多少？
 
-在 0.5.0 基准数据下，这一手的命中率约为 **0.64%**。要分析已有装备，在游戏内按 `Ctrl+C` 复制物品并贴进对话。涉及价格时请一并给出国际服交易联盟，方便核对行情。
+单次约 **0.64%（估算）**。分母包含参考社区和历史表确认的权重 1。已有装备可在游戏内按 `Ctrl+C` 复制物品并贴进对话。涉及价格时请一并给出国际服交易联盟。
 
 ## 命令行示例
 
@@ -44,7 +50,7 @@ npm run setup
 ```json
 {
   "action": "probability",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "base": "戒指",
   "level": 82,
   "currency": "transmute",

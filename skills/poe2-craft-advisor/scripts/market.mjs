@@ -1,20 +1,22 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { baselineDir, json, publish, requireValue, runtime } from './runtime.mjs';
+import { baseline, baselineDir, requestVersion, json, publish, requireValue, runtime } from './runtime.mjs';
 
 const hour = 3600000;
 
 /** 检查报价的联盟、版本、日期和正数价格，返回是否适用于本次估算。 */
-function matches(sheet, request) {
+export function matches(sheet, request) {
   return (
-    sheet?.league === request.league &&
+    !!sheet && (!sheet.region || sheet.region === 'international') &&
+    sheet.league === request.league &&
     sheet.patch === request.version &&
     sheet.unit === 'exalt-equivalent' &&
     Number.isFinite(Date.parse(sheet.updated)) &&
     sheet.prices &&
     typeof sheet.prices === 'object' &&
     [sheet.prices, sheet.omens ?? {}, sheet.bones ?? {}].every((group) =>
+      !!group && typeof group === 'object' && !Array.isArray(group) &&
       Object.values(group).every((n) => Number.isFinite(n) && n > 0)
     )
   );
@@ -53,6 +55,10 @@ export async function market(request, dir = join(runtime, 'market'), now = Date.
     typeof request.league === 'string' && request.league.trim(),
     '成本查询需要国际服交易联盟英文名'
   );
+  // 请求与联盟须在缓存命中、离线回退和手动覆盖之前通过同一校验。
+  const version = requestVersion(request);
+  requireValue(version, '行情需要明确游戏版本');
+  request = { ...request, version, league: request.league.trim() };
   const key =
     createHash('sha256')
       .update(JSON.stringify(['international', request.version, request.league]))
@@ -78,7 +84,7 @@ export async function market(request, dir = join(runtime, 'market'), now = Date.
       cached = saveChecked(dir, key, request, sheet, now);
       status = 'checked';
     } catch (error) {
-      const fallback = cached?.sheet ?? json(join(baselineDir, 'prices.json'));
+      const fallback = cached?.sheet ?? (version === baseline ? json(join(baselineDir, 'prices.json')) : null);
       cached = matches(fallback, request) ? { sheet: fallback, checkedAt: cached?.checkedAt ?? null } : null;
       status = cached ? 'historical' : 'missing';
       detail = error.message;
@@ -115,6 +121,12 @@ export async function market(request, dir = join(runtime, 'market'), now = Date.
       checkedAt: cached?.checkedAt ? new Date(cached.checkedAt).toISOString() : null,
       source: sheet.source ?? null,
       unit: 'exalt-equivalent',
+      estimated: sheet.estimated === true,
+      // 手动覆盖只标注本次来源，历史价或推算价均不能提升概率置信等级。
+      priceConfidence: status === 'missing' ? (Object.keys(overrides).length ? 'manual' : 'missing') :
+        status === 'historical' ? 'historical' : sheet.estimated ? 'estimated' : 'quoted',
+      priceHash: createHash('sha256').update(JSON.stringify(sheet)).digest('hex'),
+      omenQuotesAsOf: sheet.omenQuotesAsOf ?? null,
       caveat: sheet.caveat,
       overrides,
     },
