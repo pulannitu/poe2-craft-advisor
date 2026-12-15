@@ -1,11 +1,39 @@
 # 游戏快照和行情更新
 
-游戏数据、打造引擎和行情分别版本化。安装脚本从 [POE2HTC](https://github.com/Dboire9/POE2_HTC/tree/743c79a3a614be06735ced430bbfde37cc30c1d0) 下载固定提交。游戏数据保留原始来源、生成时间和权重说明。上游引擎和数据仅保存在本地运行目录，授权信息见上游 LICENSE。游戏机制变更需更新对应实现或校验已有实现仍适用。
+在 Skill 目录使用 Git 和 Node.js 24.19.0 以上的 24.x。运行 `npm run setup` 校验并分别安装 [历史引擎](https://github.com/Dboire9/POE2_HTC/tree/743c79a3a614be06735ced430bbfde37cc30c1d0)、[第一阶段引擎](https://github.com/Dboire9/POE2_HTC/tree/f2c3b1eff5a130fadd8ae1915a1d76f96a2211f6) 和 [1.0 发布引擎](https://github.com/Dboire9/POE2_HTC/tree/1e0d0ba9a4275f0798fc9b8fad007483c557c152)。历史副本在 `.runtime/upstream`，其余副本按提交保存在 `.runtime/engines/`。引擎与原始数据仅在本地使用，授权信息见各自来源。
 
-1. 在独立的上游工作副本中准备该版本的 `base_items.json` 和 `mods.json`。可使用上游 `tools/refresh/` 的 RePoE 转换、编年史权重和碑牌处理脚本，参考该版本的 `tools/refresh/run.sh` 确认所需缓存、补丁名及覆盖脚本。勿在 Skill 固定的引擎副本上刷新。
-2. 传 `{"action":"diff","directory":"/绝对路径/patch","source":"实际版本与来源"}`。差异对比固定 0.5.0 基准，列出底材、词缀和各阶的新增、移除与变化。缺权重和新机制单独列出。版本不符、无法匹配的池引用和不合法槽位会报错。
-3. 用同一输入改为 `"action":"import"`。哈希相同的重复导入保留同一条记录。完整快照写好后才切换当前指针，并保留上一份；失败后仍可查询先前快照。对于新表，默认只开放词缀查询。
-4. 若已核对新机制、权重、碑牌来源并运行了对应版本的实际回归，重做导入时可传 `review`。其中 `dataHash` 取自 diff，`engineCommit` 为固定提交，`region` 为 international，`version` 为候选版本。`rulesEvidence`、`weightsEvidence`、`tabletEvidence`、`regressionEvidence` 分别记录实际可复核的来源或验算报告。脚本验证标识、结构和缺口；证据的实质由维护者核实。存在新操作或引擎语义变化，先适配并验证引擎再启用。没有对应实测时维持查询模式。
-5. 回退使用 `{"action":"rollback"}`。命令仅影响本地 `.runtime/snapshots/`。导入期间写锁冲突时稍后重试。若进程被强制终止，确认没有导入操作运行后可清理残留的空目录 `write.lock`。
+## 新装与已有安装
 
-价格命令独立读取上游公开的对应版本 `prices.json` 并核对联盟。快照的市场采样日期与本地成功检查时间分别显示。数据源每天调度一次，开季可能暂时缺价。新联盟需获得匹配快照或玩家提供的本次兑换价。
+新装自动登记显式 1.0 的 58 个上游池。无需抓取社区页面。没有版本和已知联盟的请求仍取原默认快照。重复安装或 `node scripts/prepare-patch.mjs --shipped` 会重新核对固定来源。输出的 `hash` 标识整份候选，`dataHash` 标识上游结构表。查看 `selected` 确认是否已选中，`supplement:true` 表示有可选的本地查询补充。
+
+已有安装若显示 `selected:false`，请按以下顺序分别保存为 UTF-8 请求文件，使用 `node scripts/advisor.mjs "请求 示例.json"`。每次只提交一个对象。
+
+1. 用 `{"action":"diff","version":"1.0.0"}` 对照历史基准，核对 `hash`，查看 `diff.tiers.variants` 的原始变体及范围。
+2. 确认切换时用 `{"action":"promote","version":"1.0.0","hash":"替换成此次输出的完整 hash"}`。不能使用 `dataHash`。切换前检查旧池与实物名覆盖。按[调用参考](commands.md)复查 `pin` 为 `1e0d0ba` 开头。
+3. 如需恢复，用 `{"action":"rollback","version":"1.0.0"}` 交换同版的当前与上一份选择。没有上一份时拒绝。无版本的 `rollback` 只操作默认指针。
+4. `{"action":"disable","version":"1.0.0"}` 清除同版所有可达指针。重装只暂存，重新启用需明确选择。迁移前的指针备份位于 `.runtime/snapshots/pre-phase2.json`，请保留相应哈希文件。
+
+## 可选的历史普通池补充
+
+需要原 71 池交叉验算、16 个独有池或 5 个旧实物名时，使用同构建来源。以下是 2026-12-13 采集示例，新采集请换成实际日期。复跑相同缓存时沿用原日期，省略 `--download`。生成后再次运行 setup 并使用新摘要选择快照。
+
+```sh
+npm run setup
+node --use-env-proxy scripts/prepare-patch.mjs 2026-12-13 --download
+npm run setup
+```
+
+1. `--download` 只补齐缺失的来源。固定验证 [RePoE](https://repoe-fork.github.io/poe2/) 构建 1.0.0.2.8 的四份 SHA-256。地址更新后若摘要不符会中止。可用同构建的已存档原文件恢复 `.runtime/sources/repoe_{mods,base_items,mods_by_base,tags}.json`，勿改哈希跳过验证。社区页按实际页名放在 `.runtime/sources/poe2db/<页名>.html`。无 `--download` 时只读缓存，不要求社区页齐全。
+2. 查看生成目录内的 `coverage.json`。它列出本地生成的普通池、来源摘要及无法匹配的原因。只有构建、来源和结构摘要一致的本地表才能补充查询。补充数据不参与新版概率计算。
+3. `verified.json` 是本地导入请求，包含生成时的绝对路径，换目录后请重新生成。只有与已核验底材和完整词缀池摘要相同，且逐阶独立求和与固定引擎误差不超过 1e-9 的池，才会进入 `review.scopes`。其余池仅可查询。若要全部只查，将命令中的 `verified.json` 换成 `lookup.json`。两种请求均暂存候选，不切换默认。实际结果以导入返回的 `dataHash` 和查询的 `coverage` 为准。
+4. 仅在重建第一阶段候选时执行 `node scripts/advisor.mjs .runtime/patches/1.0.0.2.8/verified.json`。显式版本按同版选择、默认指针、旧候选、上一份默认的顺序匹配。旧候选不会覆盖已选新版。
+
+## 维护者验算与恢复
+
+- `diff` 和 `import` 接受 `directory`、`source` 及可选的 `review`。例如把 `lookup.json` 的副本改为 `"action":"diff"` 可只比较 0.5.0 基准。留意换槽、家族、物等、范围和权重。旧特殊池不在新表内，差异中的移除项不能直接当作游戏删词缀。请勿在固定引擎副本上运行上游刷新脚本。
+- 验算绑定 `dataHash`、`engineCommit`、`region` 和 `version`。记录 `rulesEvidence`、`weightsEvidence`、`regressionEvidence`。历史全功能快照还需要 `tabletEvidence`。每次读取复核内容与绑定，证据失效后不可继续计算。新范围需核实来源、单独评审和回归，不能只改布尔值。
+- 历史导入仍默认激活，指定 `activate:false` 则只暂存。1.0 默认暂存，未完成默认版本的完整验收时禁止声明 `review.defaultVerified` 或请求 `activate:true`。已激活时 `{"action":"rollback"}` 恢复上一份及对应引擎。写锁冲突请稍后重试，确认没有写进程后才能清理强制退出留下的空 `write.lock`。
+
+## 交易行情
+
+本机缓存一小时，`refresh:true` 强刷，`offline:true` 只用同版同联盟历史缓存或手动价。1.0 不使用 0.5.0 的固定价。报告 `quoteDate`、`checkedAt`、`priceConfidence`、`estimated`、`caveat` 和 `overrides`。有未区分的推算材料时整张行情标估算，手动价只用于当前请求。价格不会改变概率等级或验算摘要。

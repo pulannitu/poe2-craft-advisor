@@ -10,7 +10,13 @@
 
 <p align="center"><a href="README.md" lang="zh-CN">简体中文</a> · <strong>English</strong>　|　<a href="#quick-start">Quick start</a> · <a href="skills/poe2-craft-advisor/references/commands.md">Command reference (Chinese)</a></p>
 
-## Overview
+## International realm 1.0 coverage
+
+A fresh `npm run setup` prepares 1.0.0 for explicit requests. Existing 1.0 installations keep their selection. Use the staged hash to promote the new snapshot or roll back by version in the [migration guide](skills/poe2-craft-advisor/references/updates.md). Requests without a version or recognized league keep the previous default.
+
+The new engine supports ordinary affix additions on white and existing items, restricted routes, budgets and same-league valuations. Results distinguish model-verified odds from estimates. Unknown reachable weights block calculations. Essence, Perfect Essence, Desecration, rune and tablet data are available for lookup only. See the [examples](skills/poe2-craft-advisor/references/commands.md).
+
+## Historical 0.5.0 features
 
 PoE2 Craft Advisor is built on the [POE2HTC](https://github.com/Dboire9/POE2_HTC) crafting engine, which calculates mod probabilities and searches for crafting routes. Paste an item from the game into your agent and tell it your target mods and budget. The advisor reads the existing mods and uses your league’s prices to compare possible next steps and their expected costs.
 
@@ -23,12 +29,12 @@ PoE2 Craft Advisor is built on the [POE2HTC](https://github.com/Dboire9/POE2_HTC
 Install Git and Node.js 24 (version 24.19.0 or later in the 24.x series).
 
 1. Copy the entire [poe2-craft-advisor](skills/poe2-craft-advisor/) directory into your agent’s skills directory. If you use a skill installer, select that subdirectory as the source.
-2. Run `npm run setup` inside the installed skill directory to download the pinned engine. Mod lookups and single-step probability calculations then work offline.
+2. Run `npm run setup` inside the installed skill directory to download and verify three pinned engines. Lookups and single-step probabilities then work offline.
 3. Ask your agent a crafting question. For example:
 
-   > What are the odds of rolling T1 fire resistance on an item level 82 normal ring with one regular Orb of Transmutation?
+   > Using international 1.0 data, what are the odds of rolling T1 fire resistance on an item level 82 normal ring with one regular Orb of Transmutation?
 
-With the 0.5.0 data, the chance is about **0.64%**. To analyze an existing item, press `Ctrl+C` over it in the game and paste the item text into the conversation. Include your trade league on the international realm when asking about prices.
+The estimated chance is **0.64%**. The denominator includes weights of 1 supported by community and historical records. To analyze an existing item, press `Ctrl+C` over it in the game and paste the item text into the conversation. Include your international trade league for pricing.
 
 ## Command-line example
 
@@ -44,7 +50,7 @@ Save this request as a UTF-8 file named `request.json` in the current directory:
 ```json
 {
   "action": "probability",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "base": "Rings",
   "level": 82,
   "currency": "transmute",

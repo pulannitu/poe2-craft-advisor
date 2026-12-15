@@ -2,20 +2,70 @@
 
 在 Skill 目录运行。Windows PowerShell 和 cmd.exe 用户可将下面的内容以 UTF-8 保存为 `request.json`，然后运行 `node scripts/advisor.mjs "request.json"`。文件名含空格时保留双引号。
 
+## 国际服 1.0
+
+按[版本导入说明](updates.md)准备数据。每个代码块为一次请求。新版 `pin` 以 `1e0d0ba` 开头。
+
 ```json
-{"action":"lookup","base":"戒指","level":81,"mod":"火抗"}
+{"action":"lookup","version":"1.0","base":"Wands","level":60,"mod":"全部法术技能等级"}
 ```
+
+查看 `mods[0].side` 和标为 T1 的阶级。法杖此项为前缀 +3。法杖有元素限定，先核对实际底材，`Wands` 表示无限定的池。旧 ID 和中文名可同时使用，例如 `力量盾牌` 或 `Shields_str` 对应 `Tower_Shields`。实物名有多个候选时不要代选。
+
+```json
+{"action":"probability","version":"1.0.0","base":"力量胸甲","level":82,"currency":"transmute","targets":[{"mod":"生命","tier":"T1"}]}
+```
+
+单次 `total` 约为 0.00803213，即 0.8032%。可用 `currency` 指定蜕变 `transmute`、增幅 `augment`、富豪 `regal` 或崇高 `exalt`，`orbTier` 可选 `base`、`greater`、`perfect`。单步只接受一个目标，物品状态须允许该操作。省略版本时，Conquerors of Wraeclast 对应 1.0.0，Forbidden Rites 对应 0.5.0。两者均未指定时读取默认快照。
+
+### 已有物品与白底
+
+```json
+{"action":"probability","version":"1.0","base":"力量胸甲","level":82,"rarity":"magic","affixes":[{"mod":"火抗","tier":"T1","fractured":true}],"currency":"augment","targets":[{"mod":"生命","tier":"T1"}]}
+```
+
+普通增幅仅抽前缀，`coverage.numerator/denominator` 为 1000/54000。已有词缀要传实际阶级和破裂标记，也可改传完整 `text`。返回 `needs-item-confirmation` 时先核对 `unresolved`。
+
+```json
+{"action":"plan","version":"1.0","league":"Conquerors of Wraeclast","offline":true,"overrides":{"prices":{"transmute":1,"regal":1}},"base":"力量胸甲","level":82,"targets":["生命","护甲"],"basePrice":2,"budget":10}
+```
+
+以上是手动示例价。需要严格限制为基础通货时，用 `exclude` 排除已有行情中的其他键，例如 `transmute_greater`、`transmute_perfect`。两个前缀需要用富豪升级，两个异侧目标可用增幅。检查 `searchCurrencies`、`excludedMechanisms` 和 `search`。搜索仅覆盖有价且合法的普通添加。截断时仅报告已找到的候选和可行成本上界，禁止称为全局最优。
+
+### 估值与比较
+
+```json
+{"action":"value","version":"1.0.0","base":"力量胸甲","level":82,"rarity":"magic","affixes":[{"mod":"火抗","tier":"T1","fractured":true}],"targets":[{"mod":"生命","tier":"T1"}],"league":"Conquerors of Wraeclast","basePrice":2,"budget":10,"sale":{"version":"1.0.0","region":"international","league":"Conquerors of Wraeclast","kind":"listing","unit":"exalt-equivalent","source":"示例挂单","value":200,"at":"2026-12-15T09:00:00+08:00"}}
+```
+
+`sale` 填同版本、同联盟的可比装备样本。挂单差价不代表成交利润。失败后重新取得同等起始物品，期望总成本为 `expectedCurrency + expectedAttempts × basePrice`。没有重购价只报通货费用，预算上下界只计通货。无成功缓存且断网时，可用 `overrides.prices` 完整提供路线所需通货价。
+
+```json
+{"action":"compare","version":"1.0","league":"Conquerors of Wraeclast","offline":true,"overrides":{"prices":{"transmute":1}},"exclude":["transmute_greater","transmute_perfect"],"level":82,"targets":["火抗"],"basePrice":2,"candidates":[{"name":"戒指","base":"Rings","sale":{"version":"1.0","league":"Conquerors of Wraeclast","region":"international","unit":"exalt-equivalent","kind":"listing","source":"示例挂单","at":"2026-12-15","value":50}},{"name":"胸甲","base":"力量胸甲"}]}
+```
+
+版本、行情和预算放外层。候选按输入顺序返回，`rankings.verified` 与 `rankings.estimated` 分列，`index` 从 0 起。无差价、未定价或不可计算的项不排名。戒指施法速度权重 1 有社区和历史对应项，涉及该分母时标估算。82 级弓含四个未知阶级，普通蜕变只给原因。以实际 `coverage` 为准。
+
+### 特殊来源查询
+
+```json
+{"action":"lookup","version":"1.0","level":82,"base":"Body_Armours_dex_int","rune":"medveds-tending","mod":"Rune_soul_BaseLocalDefencesAndLife"}
+```
+
+不传 `rune` 时可查 `availableRunes`、普通、精华、完美精华和亵渎词缀。指定符文仅列该组，`variant` 为原始序号。精华看 `essences` 的名称和等级，确定性权重 0 不代表成功率。碑牌可用 `base` 为“祭祀碑牌”“神庙碑牌”或“监督者碑牌”的 `lookup`。这些机制缺少同版本实证，不能据此计算或推荐。
+
+## 历史 0.5.0
 
 以下是适用于 macOS 或 Linux 的 shell 管道示例，安装引擎后可离线复核。
 
 ```sh
-echo '{"action":"lookup","base":"戒指","level":81,"mod":"火抗"}' | node scripts/advisor.mjs
-echo '{"action":"probability","base":"戒指","level":82,"targets":[{"mod":"火抗","tier":"T1"}]}' | node scripts/advisor.mjs
+echo '{"action":"lookup","version":"0.5.0","base":"戒指","level":81,"mod":"火抗"}' | node scripts/advisor.mjs
+echo '{"action":"probability","version":"0.5.0","base":"戒指","level":82,"targets":[{"mod":"火抗","tier":"T1"}]}' | node scripts/advisor.mjs
 echo '{"action":"plan","base":"戒指","level":82,"rarity":"magic","affixes":[{"mod":"生命","tier":"T1","fractured":true}],"targets":["生命","火抗"],"league":"Forbidden Rites","basePrice":3,"budget":25,"offline":true}' | node scripts/advisor.mjs
 echo '{"action":"tablet","base":"祭祀碑牌","level":82,"targets":["怪群大小","祭祀贡品"],"league":"Forbidden Rites","basePrice":1,"offline":true}' | node scripts/advisor.mjs
 ```
 
-`region` 默认为 `international`。`version` 省略时用当前已启用的游戏快照，初始为 0.5.0。`base` 接受池 ID、具体英文底材或常用中文别名。`level` 是物等。查询不传 `mod` 可列出整个池，输出的 `meetsLevel` 仅表示达到物等门槛，具体操作还受来源、互斥组和槽位影响。
+`region` 默认为 `international`。初始默认快照为 0.5.0。`base` 接受池 ID、具体英文底材或常用中文别名。`level` 是物等。查询不传 `mod` 可列出整个池，输出的 `meetsLevel` 仅表示达到物等门槛，具体操作还受来源、互斥组和槽位影响。
 
 `text` 接受完整的 Ctrl+C 或高级复制文本。中文解析覆盖常用头部、部分底材及属性行；不确定的输入会返回候选。也可以传 `rarity`（normal、magic、rare）和 `affixes`，每项含 `mod`、实际 `tier`，可附 `fractured` 和 `desecrated`。已有多阶词缀必须给实际阶级。`targets` 中的阶级表示该阶或更好，省略表示任意阶。单次加词缀概率可指定 `currency` 为 transmute、augment、regal 或 exalt，以及 `orbTier` 为 base、greater 或 perfect。
 
