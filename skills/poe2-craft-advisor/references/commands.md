@@ -2,6 +2,24 @@
 
 在 Skill 目录运行。Windows PowerShell 和 cmd.exe 用户可将下面的内容以 UTF-8 保存为 `request.json`，然后运行 `node scripts/advisor.mjs "request.json"`。文件名含空格时保留双引号。
 
+## 物品资料与材料询价
+
+使用 Node.js 24.19.0 至 24.x，在 Skill 目录将以下任一 JSON 保存为 UTF-8 文件，执行 `node scripts/advisor.mjs "请求 示例.json"`。这两个动作无需安装 POE2HTC。
+
+```json
+{"action":"reference","version":"1.0.0","item":"君王铁锭","refresh":true}
+```
+
+查看 `pages.cn.name`、`pages.tw.name`、`pages.us.name`，分别为君王之铁、君王鐵錠、Sovereign Iron。每页包含来源、抓取时间、效果、物品属性及使用说明。顶层 `matched`、`partial`、`missing` 表示身份核对范围，时效按各页 `status` 判断。未收录的英文名可以尝试准确的编年史物品页名，未知中文名请补英文，歧义查看 `candidates`。
+
+```json
+{"action":"quote","version":"1.0.0","league":"Conquerors of Wraeclast","items":[{"item":"君王鐵錠","quantity":2},{"item":"Perfect Exalted Orb","quantity":2}],"refresh":true}
+```
+
+仅支持当前国际服联盟 `Conquerors of Wraeclast` 或 `HC Conquerors of Wraeclast`。每批 1 至 50 行，每行数量为正安全整数。首批可查高階巫術精髓、三档崇高石、右旋提升之兆、三档铁锭、古老的顎骨、領主之兆、深淵迴響之兆、光明之兆、剥离石、巧匠石及女巫阿桑德拉的智慧符文。凋零法杖可查资料，装备挂单不在材料交易所内。
+
+查看 `lines` 的单价 `unitDivine`、行金额 `divine` 和 `exalted`、汇率 `rate`（每 D 折合的 E）、`url` 与 `fetchedAt`。抓取时间使用 UTC，非成交时间。`subtotal` 汇总有据可查的金额，有缺价或换算异常时 `total` 为 null，核对 `missing` 和 `warning`。结果是价格估算，`historical:true` 表示包含历史兜底报价。新增动作不接受原打造流程的价格覆盖，详见[缓存与回退](updates.md)。
+
 ## 国际服 1.0
 
 按[版本导入说明](updates.md)准备数据。每个代码块为一次请求。新版 `pin` 以 `1e0d0ba` 开头。

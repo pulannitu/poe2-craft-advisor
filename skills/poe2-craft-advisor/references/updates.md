@@ -1,5 +1,13 @@
 # 游戏快照和行情更新
 
+## 独立物品资料与交易所缓存
+
+新增的 `reference` 与 `quote` 通过固定 HTTPS 来源读取 PoE2DB 物品页和 poe.ninja 的 PoE2 交易所分类。网络请求仅使用物品页名，或联盟和分类。必须能访问对应站点。仅支持当前国际服，网页字段不能充当历史版本证据。
+
+`.runtime/live/` 独立保存核验数据，按结构版本、游戏版本和来源网址隔离。资料缓存 24 小时，行情缓存 1 小时。`refresh:true` 强制重新获取，但仍遵守限流。`offline:true` 只读已有缓存，两者不可同时开启。每项状态为 `fresh`（刚抓取）、`cached`（有效缓存）、`historical`（失败或离线时用旧值）、`missing`（缺失或不可信）。遇到错误检查对应来源的 `error` 和 `fetchedAt`。
+
+沿用现有安装无需迁移。回退时停用这两个动作即可，原有快照和 `plan` 等使用的行情表保持独立。扩展名称时在 `scripts/item-catalog.mjs` 核对三语页面的 Metadata 和 BaseType，并核实交易所分类、名称及唯一 ID，再补充 `tests/live.test.mjs`。
+
 在 Skill 目录使用 Git 和 Node.js 24.19.0 以上的 24.x。运行 `npm run setup` 校验并分别安装 [历史引擎](https://github.com/Dboire9/POE2_HTC/tree/743c79a3a614be06735ced430bbfde37cc30c1d0)、[第一阶段引擎](https://github.com/Dboire9/POE2_HTC/tree/f2c3b1eff5a130fadd8ae1915a1d76f96a2211f6) 和 [1.0 发布引擎](https://github.com/Dboire9/POE2_HTC/tree/1e0d0ba9a4275f0798fc9b8fad007483c557c152)。历史副本在 `.runtime/upstream`，其余副本按提交保存在 `.runtime/engines/`。引擎与原始数据仅在本地使用，授权信息见各自来源。
 
 ## 新装与已有安装

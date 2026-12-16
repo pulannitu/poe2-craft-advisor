@@ -12,6 +12,8 @@
 
 ## 国际服 1.0 支持范围
 
+使用 `reference` 查询 PoE2DB 物品说明，核对简中、繁中和英文名称。使用 `quote` 直接查询 poe.ninja 的同联盟材料价格并汇总 D、E。两个动作只需 Node.js 和对应网站的网络访问，已有安装无需切换快照。首批支持凋零法杖及其打造材料，详见[调用示例和清单](skills/poe2-craft-advisor/references/commands.md)。
+
 运行 `npm run setup` 后，新安装可直接指定 `"version":"1.0.0"`。已有 1.0 安装按[迁移与回退说明](skills/poe2-craft-advisor/references/updates.md)用候选摘要切换。无版本、无已知联盟时默认快照保持不变。
 
 新版支持白底与已有物品的普通加词缀概率、受限路线、预算和同联盟估值。概率分为模型已核验、估算和暂不可算。可达分母存在未知权重时不给数值。精华、完美精华、亵渎、符文及三类碑牌只支持查询。详见[命令与示例](skills/poe2-craft-advisor/references/commands.md)。
