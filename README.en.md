@@ -12,6 +12,8 @@
 
 ## International realm 1.0 coverage
 
+Use `reference` to verify English, Simplified Chinese and Traditional Chinese item names and effects on PoE2DB. Use `quote` to price a list of materials in Divine and Exalted Orbs through the poe.ninja exchange. Both commands work with Node.js and network access alone. Existing installations keep their snapshot. The initial catalog covers Withered Wand and its crafting materials. See the [examples and supported items](skills/poe2-craft-advisor/references/commands.md).
+
 A fresh `npm run setup` prepares 1.0.0 for explicit requests. Existing 1.0 installations keep their selection. Use the staged hash to promote the new snapshot or roll back by version in the [migration guide](skills/poe2-craft-advisor/references/updates.md). Requests without a version or recognized league keep the previous default.
 
 The new engine supports ordinary affix additions on white and existing items, restricted routes, budgets and same-league valuations. Results distinguish model-verified odds from estimates. Unknown reachable weights block calculations. Essence, Perfect Essence, Desecration, rune and tablet data are available for lookup only. See the [examples](skills/poe2-craft-advisor/references/commands.md).

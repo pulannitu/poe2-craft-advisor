@@ -4,6 +4,7 @@ import { baseline, baselineDir, requestVersion, engineFor, loadEngine, release, 
 import { join } from 'node:path';
 import { manage, snapshot } from './snapshots.mjs';
 import { market } from './market.mjs';
+import { live } from './live-source.mjs';
 import { auditPlan, auditStep, describe, limitation, refuse, searchKeys, unavailable } from './coverage.mjs';
 import { extendIndex, itemContext, modFor, modIds, tierIndex } from './items.mjs';
 
@@ -304,6 +305,8 @@ async function craft(ctx, req, getPricing) {
 /** 加载并验证版本，按请求调用对应功能，返回可序列化结果。 */
 export async function advise(req, marketDir = undefined, snapshotDir = undefined) {
   requireValue(req && (!req.region || req.region === 'international'), '当前仅支持国际服');
+  // 物品核对和材料询价只读各自的数据源，不依赖引擎安装或快照选择。
+  if (req.action === 'reference' || req.action === 'quote') return live(req);
   if (['diff', 'import', 'rollback', 'disable', 'promote'].includes(req.action)) {
     verifyEngine();
     if (req.action === 'promote') verifyEngine(release, true);
