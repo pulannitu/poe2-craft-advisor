@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { baseline, baselineDir, requestVersion, json, publish, requireValue, runtime } from './runtime.mjs';
 
 const hour = 3600000;
+const markKey = /^(iron|hide|gold)(?:_greater|_perfect)?$/;
 
 /** 检查报价的联盟、版本、日期和正数价格，返回是否适用于本次估算。 */
 export function matches(sheet, request) {
@@ -94,20 +95,33 @@ export async function market(request, dir = join(runtime, 'market'), now = Date.
   const sheet = structuredClone(
     cached?.sheet ?? { prices: {}, omens: {}, bones: {}, league: request.league, patch: request.version }
   );
+  // 旧行情允许没有印记组。逐项隔离异常值，避免一项错误阻断普通通货。
+  const invalidForgemarks = [];
+  if (sheet.forgemarks !== undefined) {
+    const group = sheet.forgemarks;
+    sheet.forgemarks = {};
+    if (!group || typeof group !== 'object' || Array.isArray(group)) invalidForgemarks.push('forgemarks');
+    else for (const [id, value] of Object.entries(group)) {
+      if (markKey.test(id) && Number.isFinite(value) && value > 0) sheet.forgemarks[id] = value;
+      else invalidForgemarks.push(id);
+    }
+  }
   const overrides = request.overrides ?? {};
   for (const [group, entries] of Object.entries(overrides)) {
     requireValue(
-      ['prices', 'omens', 'bones'].includes(group) &&
+      ['prices', 'omens', 'bones', 'forgemarks'].includes(group) &&
         entries &&
         typeof entries === 'object' &&
         !Array.isArray(entries),
-      '行情覆盖需按 prices、omens 或 bones 分组'
+      '行情覆盖需按 prices、omens、bones 或 forgemarks 分组'
     );
     for (const [id, value] of Object.entries(entries)) {
       requireValue(
         id && !['__proto__', 'constructor', 'prototype'].includes(id) && Number.isFinite(value) && value > 0,
         '无效兑换价 ' + id
       );
+      if (group === 'forgemarks') requireValue(markKey.test(id), '无效印记材料 ' + id);
+      else requireValue(!id.startsWith('forgemark'), '印记必须按材料分组覆盖');
       (sheet[group] ??= {})[id] = value;
     }
   }
@@ -125,6 +139,7 @@ export async function market(request, dir = join(runtime, 'market'), now = Date.
       // 手动覆盖只标注本次来源，历史价或推算价均不能提升概率置信等级。
       priceConfidence: status === 'missing' ? (Object.keys(overrides).length ? 'manual' : 'missing') :
         status === 'historical' ? 'historical' : sheet.estimated ? 'estimated' : 'quoted',
+      ...(invalidForgemarks.length ? { invalidForgemarks } : {}),
       priceHash: createHash('sha256').update(JSON.stringify(sheet)).digest('hex'),
       omenQuotesAsOf: sheet.omenQuotesAsOf ?? null,
       caveat: sheet.caveat,

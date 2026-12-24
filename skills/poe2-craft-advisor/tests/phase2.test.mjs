@@ -9,7 +9,12 @@ import { advise } from '../scripts/advisor.mjs';
 import { market } from '../scripts/market.mjs';
 import { auditStep } from '../scripts/coverage.mjs';
 import { extendIndex, itemContext, modFor, modIds } from '../scripts/items.mjs';
-import { prepareShipped } from '../scripts/prepare-patch.mjs';
+import { prepareShipped as prepareGeneration } from '../scripts/prepare-patch.mjs';
+
+/** 在给定测试目录登记第二阶段快照，保留本文件的历史断言。 */
+function prepareShipped(dir) {
+  return prepareGeneration(dir, 2);
+}
 import { inspect, manage, snapshot } from '../scripts/snapshots.mjs';
 import { baselineDir, engineFor, json, league, loadEngine, publish, release, releasePin, runtime,
   shippedPin, verifyEngine } from '../scripts/runtime.mjs';

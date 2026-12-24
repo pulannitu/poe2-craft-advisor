@@ -162,7 +162,7 @@ export function tierIndex(mod, tier) {
 }
 
 /** 解析底材名称与完整物品，从有效池中定位实际状态并保留歧义原文。 */
-export function itemContext(engine, data, req) {
+export function itemContext(engine, data, req, allowCycle = false) {
   let parsed,
     rawLines = [],
     translated = [];
@@ -289,7 +289,8 @@ export function itemContext(engine, data, req) {
       });
     }
   }
-  if (data.patch === release && start.desecrated)
+  // 仅接受明确提供逐条状态的循环输入，普通复制文本无法证明亵渎来源。
+  if (data.patch === release && start.desecrated && !(allowCycle && !parsed && req.affixes?.some(a => a.desecrated === true)))
     unresolved.push({ lines: rawLines, reason: '1.0 亵渎词缀尚未核验' });
   const limits = engine.limitsOf(base);
   for (const side of ['prefixes', 'suffixes'])
@@ -312,7 +313,9 @@ export function itemContext(engine, data, req) {
 
 /** 提取单条词缀的结构，返回可直接对照的槽位、家族、文字和阶级。 */
 function shape(mod) {
-  return JSON.stringify([mod.type, mod.family, mod.text, mod.tiers.map((t) => [t.name, t.ilvl, t.ranges])]);
+  // 新表将首阶固定数字改成占位符。仅对双数值词缀归一化文字，仍完整比对每阶范围。
+  const text = mod.tiers.every(t => t.ranges.length === 2) ? mod.text.replace(/\d+/g, '#') : mod.text;
+  return JSON.stringify([mod.type, mod.family, text, mod.tiers.map((t) => [t.name, t.ilvl, t.ranges])]);
 }
 
 /** 按记录扩展请求内的查询索引，原始主池和普通计算分母保持独立。 */

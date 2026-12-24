@@ -10,9 +10,15 @@ export const upstream = join(runtime, 'upstream');
 export const releasePin = 'f2c3b1eff5a130fadd8ae1915a1d76f96a2211f6';
 export const shippedPin = '1e0d0ba9a4275f0798fc9b8fad007483c557c152';
 
-/** 根据补丁选择受信任的固定提交和安装目录，旧快照保持原位。 */
-export function engineFor(version, shipped = false) {
-  // 两个 1.0 引擎共享补丁号，只有本地验证过的第二阶段记录使用新提交。
+export const phase3Pin = 'ccbfed80ff82e2838b25d38e163915dc1c1dd833';
+
+/** 按补丁和本地解析的代次选择受信任目录，布尔 true 保留第二阶段语义。 */
+export function engineFor(version, shipped = 0) {
+  // 禁止把外部提供的提交或路径直接交给动态导入。
+  requireValue([0, 1, 2, 3, false, true].includes(shipped), '未知引擎代次');
+  if (version === release && shipped === 3)
+    return { commit: phase3Pin, directory: join(runtime, 'engines', phase3Pin) };
+  if (shipped === 1) shipped = 0;
   if (version === release && shipped)
     return { commit: shippedPin, directory: join(runtime, 'engines', shippedPin) };
   return version === release
@@ -57,7 +63,7 @@ export function requireValue(condition, message) {
 }
 
 /** 用本地 Git 记录验证提交及源码完整性，成功时返回。 */
-export function verifyEngine(version = baseline, shipped = false, staging = undefined) {
+export function verifyEngine(version = baseline, shipped = 0, staging = undefined) {
   const { commit, directory: installed } = engineFor(version, shipped);
   const directory = staging ?? installed;
   const git = (/** @type {string[]} */ args) =>
@@ -68,12 +74,12 @@ export function verifyEngine(version = baseline, shipped = false, staging = unde
     '引擎或基准数据有本地改动'
   );
   // 发布标记必须与数据版本一致，避免上游切换补丁后悄悄复用旧验算。
-  if (commit === shippedPin)
+  if (commit === shippedPin || commit === phase3Pin)
     requireValue(json(join(directory, 'data/shipped-patch.json')).patch === release, '引擎发布补丁不匹配');
 }
 
 /** 动态导入已固定的源码模块，返回引擎、优化器及定价函数。 */
-export async function loadEngine(version = baseline, shipped = false) {
+export async function loadEngine(version = baseline, shipped = 0) {
   verifyEngine(version, shipped);
   const { directory } = engineFor(version, shipped);
   const load = (path) => import(pathToFileURL(join(directory, 'packages', path)).href);
@@ -81,5 +87,7 @@ export async function loadEngine(version = baseline, shipped = false) {
     load('engine/src/index.ts'),
     load('optimizer/src/index.ts'),
     load('optimizer/src/cost.ts'),
+    // 只有第三代会读取印记材料映射，模块仍来自已校验的固定提交。
+    ...(shipped === 3 ? [load('engine/src/probability.ts'), load('optimizer/src/removerPick.ts')] : []),
   ]);
 }

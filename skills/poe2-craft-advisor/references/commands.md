@@ -16,13 +16,13 @@
 {"action":"quote","version":"1.0.0","league":"Conquerors of Wraeclast","items":[{"item":"君王鐵錠","quantity":2},{"item":"Perfect Exalted Orb","quantity":2}],"refresh":true}
 ```
 
-仅支持当前国际服联盟 `Conquerors of Wraeclast` 或 `HC Conquerors of Wraeclast`。每批 1 至 50 行，每行数量为正安全整数。首批可查高階巫術精髓、三档崇高石、右旋提升之兆、三档铁锭、古老的顎骨、領主之兆、深淵迴響之兆、光明之兆、剥离石、巧匠石及女巫阿桑德拉的智慧符文。凋零法杖可查资料，装备挂单不在材料交易所内。
+仅支持当前国际服联盟 `Conquerors of Wraeclast` 或 `HC Conquerors of Wraeclast`。每批 1 至 50 行，每行数量为正安全整数。首批可查高階巫術精髓、三档崇高石、右旋提升之兆、九种印记材料（铁锭、皮革、金锭各三档）、古老的顎骨、領主之兆、深淵迴響之兆、光明之兆、剥离石、巧匠石及女巫阿桑德拉的智慧符文。凋零法杖可查资料，装备挂单不在材料交易所内。
 
 查看 `lines` 的单价 `unitDivine`、行金额 `divine` 和 `exalted`、汇率 `rate`（每 D 折合的 E）、`url` 与 `fetchedAt`。抓取时间使用 UTC，非成交时间。`subtotal` 汇总有据可查的金额，有缺价或换算异常时 `total` 为 null，核对 `missing` 和 `warning`。结果是价格估算，`historical:true` 表示包含历史兜底报价。新增动作不接受原打造流程的价格覆盖，详见[缓存与回退](updates.md)。
 
 ## 国际服 1.0
 
-按[版本导入说明](updates.md)准备数据。每个代码块为一次请求。新版 `pin` 以 `1e0d0ba` 开头。
+按[版本导入说明](updates.md)准备数据。每个代码块为一次请求。新版 `pin` 以 `ccbfed8` 开头。
 
 ```json
 {"action":"lookup","version":"1.0","base":"Wands","level":60,"mod":"全部法术技能等级"}
@@ -34,7 +34,34 @@
 {"action":"probability","version":"1.0.0","base":"力量胸甲","level":82,"currency":"transmute","targets":[{"mod":"生命","tier":"T1"}]}
 ```
 
-单次 `total` 约为 0.00803213，即 0.8032%。可用 `currency` 指定蜕变 `transmute`、增幅 `augment`、富豪 `regal` 或崇高 `exalt`，`orbTier` 可选 `base`、`greater`、`perfect`。单步只接受一个目标，物品状态须允许该操作。省略版本时，Conquerors of Wraeclast 对应 1.0.0，Forbidden Rites 对应 0.5.0。两者均未指定时读取默认快照。
+单次 `total` 约为 0.00803213，即 0.8032%。可用 `currency` 指定蜕变 `transmute`、增幅 `augment`、富豪 `regal` 或崇高 `exalt`，`orbTier` 可选 `base`、`greater`、`perfect`。普通添加单步只接受一个目标，物品状态须允许该操作。省略版本时，Conquerors of Wraeclast 对应 1.0.0，Forbidden Rites 对应 0.5.0。两者均未指定时读取默认快照。
+
+### 第三阶段的熔炉印记和精华循环
+
+先用 `lookup` 确认装备、完整词缀 ID 和实际阶级。以下三个示例针对 `ccbfed8`。单步用 `marks` 指定牺牲项，双标给出两个不同 ID 和两个不同目标，按任意成功顺序计一次联合概率。物品须为未破裂的稀有装备，不能标记亵渎词缀。基础档最高物等 64，高阶与完美最低词缀等级为 35 和 50。揭示可能跨侧、可能重新出现被替换家族，属于上游假设。即使失败也会破裂并失去再次标记机会。
+
+```json
+{"action":"probability","version":"1.0.0","base":"Boots_str","level":82,"rarity":"rare","affixes":[{"mod":"Boots_str/Strength","tier":"T1"},{"mod":"Boots_str/FireResistance","tier":"T1"}],"currency":"forgemark","orbTier":"greater","marks":["Boots_str/Strength"],"targets":[{"mod":"Boots_str/IncreasedLife","tier":"T1"}]}
+```
+
+查看 `total`、`coverage.branches`、`materials` 和 `onSuccess`。这里的高阶护甲印记只替换力量，目标为 T1 生命，模型估算约 1.753%。`onSuccess` 是按目标最低合格阶级构造的命中状态。实际揭示后重新输入实物。
+
+```json
+{"action":"plan","version":"1.0.0","league":"Conquerors of Wraeclast","base":"Boots_str","level":82,"rarity":"rare","affixes":[{"mod":"Boots_str/Strength","tier":"T1"},{"mod":"Boots_str/FireResistance","tier":"T1"}],"mechanisms":["forgemark"],"replaceable":["Boots_str/Strength"],"targets":[{"mod":"Boots_str/IncreasedLife","tier":"T1"}],"budget":500,"offline":true,"overrides":{"prices":{"exalt":1},"forgemarks":{"hide_greater":3}}}
+```
+
+规划的 `mechanisms` 默认空，只允许普通添加。用 `replaceable` 逐个列出可牺牲的现有词缀 ID，未列出的都保留。示例手动报价按崇高计，联网时删除 `offline` 和 `overrides`。武器及箭袋、护甲及腰带、项链及戒指分别用 `iron`、`hide`、`gold`，高阶加 `_greater`，完美加 `_perfect`。每个标记付一份价格。用 `exclude` 禁用对应的 `forgemark`、`forgemark_greater`、`forgemark_perfect`。缺价查看 `market.invalidForgemarks` 与 `rejected`，单步概率不依赖价格。白底固定步骤不使用印记。
+
+```json
+{"action":"plan","level":82,"rarity":"rare","base":"Amulets","affixes":[{"mod":"Amulets/IncreasedLife","tier":"T1","fractured":true},{"mod":"Amulets/IncreasedMana","tier":"T1","fractured":true},{"mod":"Amulets/FireResistance","tier":"T1","fractured":false},{"mod":"Amulets/ColdResistance","tier":"T1","fractured":false},{"mod":"Amulets/LightningResistance","tier":"T1","fractured":false}],"targets":[{"mod":"Amulets/BaseSpirit","tier":"T1"}],"mechanisms":["essenceCycle"],"budget":46,"basePrice":2,"overrides":{"bones":{"collarbone":10},"omens":{"OmenofSinistralNecromancy":5},"prices":{"essence:perfect:Amulets/PerfectEssence_RunicWardPercent":3}},"version":"1.0.0","league":"Conquerors of Wraeclast","offline":true}
+```
+
+上例是两条破裂前缀的项链，目标为 T1 精魂。只考虑同侧唯一未破裂槽、只缺一个普通目标、该侧破裂数更多的稀有装备。空槽可先用普通骨材，已有杂词须授权替换。已亵渎时用结构化 `affixes` 标记实际的 `desecrated:true`，授权后先用指定合金或完美精华移除，再用定向预兆和普通骨材。已有多条破裂词缀逐项填写 `fractured:true`。确认新一轮实际亵渎词缀后再操作。古老骨材、随机属性精华、深渊印记、任意移除及未确认的特殊状态不进入循环。
+
+- `finish` 可取 `any` 或 `rare`。前者允许魔法终态，后者只保留达标的稀有终态。检查 `finalRarity` 和 `search`。
+- `repurchase` 假设失败后重购相同半成品。仅在可重购时参考该期望。不能把印记失败当作可以在同件装备重复尝试。
+- `same-item` 的 `probability`、`firstCost` 是首轮数据，`retryProbability`、`retryCost` 是后续每轮数据。底材只计一次，预算只计能完整支付的通货轮次。上例按手动价首轮 10，重试 18，预算 46 能付三轮。仅有 `single-round` 时只看首轮，不推算长期总额。
+- 使用机制或显式终点时，查看各条 `plans[].coverage` 及 `groups`。估值查看 `valuations`，比较查看 `rankings` 中的分组，如 `estimated/same-item`。使用 `compare` 时，机制上限、终点、行情、预算放在外层，每件候选单独填写 `replaceable`，候选只能缩小机制范围。组间不作统一排名。
 
 ### 已有物品与白底
 
@@ -70,7 +97,7 @@
 {"action":"lookup","version":"1.0","level":82,"base":"Body_Armours_dex_int","rune":"medveds-tending","mod":"Rune_soul_BaseLocalDefencesAndLife"}
 ```
 
-不传 `rune` 时可查 `availableRunes`、普通、精华、完美精华和亵渎词缀。指定符文仅列该组，`variant` 为原始序号。精华看 `essences` 的名称和等级，确定性权重 0 不代表成功率。碑牌可用 `base` 为“祭祀碑牌”“神庙碑牌”或“监督者碑牌”的 `lookup`。这些机制缺少同版本实证，不能据此计算或推荐。
+不传 `rune` 时可查 `availableRunes`、普通、精华、完美精华和亵渎词缀。指定符文仅列该组，`variant` 为原始序号。精华看 `essences` 的名称和等级，确定性权重 0 不代表成功率。碑牌可用 `base` 为“祭祀碑牌”“神庙碑牌”或“监督者碑牌”的 `lookup`。除上述受限循环外，特殊来源仅用于查询，碑牌计算仍未开放。
 
 ## 历史 0.5.0
 

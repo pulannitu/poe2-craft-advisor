@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { baseline, baselineDir, engineFor, shippedPin, releasePin, json, release, requestVersion, publish, requireValue, runtime } from './runtime.mjs';
+import { baseline, baselineDir, engineFor, shippedPin, phase3Pin, releasePin, json, release, requestVersion, publish, requireValue, runtime, verifyEngine } from './runtime.mjs';
 
 const store = join(runtime, 'snapshots');
 
@@ -206,8 +206,23 @@ function readRecord(dir, key) {
 const shippedHash = 'e65ec9e8ea5d4cd210daf4d27290227b352cdaa09f1d486089d9678f2109c72f';
 const extraHash = '0bc63fe126ae02a6f6eb8d73eba681bc69726ae60448570454f71b643faa51e4';
 
+const phase3Hash = '3247b3d5c4d5e9787f39577cca1578a9fb8269d8a5689a7218ee4a1d81e3cdc2';
+
+/** 只按完整结构摘要确定代次，拒绝未知三表伪装成历史两表。 */
+function generationOf(table) {
+  if (!table.essences) return table.mods.patch === release ? 1 : 0;
+  const hash = digest(table);
+  requireValue(hash === shippedHash || hash === phase3Hash, '上游表摘要不匹配');
+  return hash === phase3Hash ? 3 : 2;
+}
+
 /** 根据已知表摘要生成固定范围的证据，返回内部记录，外部导入不走此路径。 */
 function evidence(table) {
+  // 独立绑定第三阶段证据，旧记录继续使用原先的字段与顺序。
+  if (generationOf(table) === 3)
+    return { region: 'international', version: release, engineCommit: phase3Pin, dataHash: phase3Hash,
+      scope: 'ordinary-add-v2+forgemark+essence-cycle', rulesEvidence: '按单词缀最低等级与可达状态复算，印记和循环仅估算',
+      regressionEvidence: 'tests/phase3.test.mjs' };
   requireValue(digest(table) === shippedHash, '上游表摘要不匹配');
   return { region: 'international', version: release, engineCommit: shippedPin, dataHash: shippedHash,
     scope: 'ordinary-add-v1', rulesEvidence: '普通装备四种加词缀操作，按可达分母逐步复算',
@@ -265,7 +280,8 @@ export function snapshot(version, dir = store) {
     const { table, review } = record;
     if (version && table.mods.patch !== version) continue;
     // 新旧引擎只按固定结构摘要选择，不能由请求或自签的验算范围指定。
-    record.shipped = !!table.essences && digest(table) === shippedHash;
+    record.generation = generationOf(table);
+    record.shipped = record.generation >= 2;
     if (record.shipped) {
       requireValue(!record.supplement || digest(record.supplement) === extraHash, '补充表摘要不符');
       record.modelled = !!review && digest(review) === digest(evidence(table));
@@ -310,6 +326,11 @@ export function manage(input, dir = store, shippedTable = undefined) {
     if (shippedTable) {
       inspect(shippedTable);
       const review = evidence(shippedTable);
+      const generation = generationOf(shippedTable);
+      requireValue(input.generation === generation, '发布代次与表不匹配');
+      // 在写锁内保存升级前的选择和暂存指针，已有备份不可覆盖。
+      if (generation === 3 && existsSync(join(dir, 'active.json')) && !existsSync(join(dir, 'pre-phase3.json')))
+        publish(dir, 'pre-phase3.json', state);
       const old = selectedKey(dir, state, release);
       const prior = old && readRecord(dir, old);
       const local = join(runtime, 'patches', '1.0.0.2.8');
@@ -318,7 +339,7 @@ export function manage(input, dir = store, shippedTable = undefined) {
         prior?.table.mods.manifest ? prior.table : null;
       const supplement = source ? supplementOf(source) : prior?.supplement;
       requireValue(!supplement || digest(supplement) === extraHash, '补充表摘要不符');
-      const record = { table: shippedTable, review, ref: 'POE2_HTC@' + shippedPin, supplement };
+      const record = { table: shippedTable, review, ref: 'POE2_HTC@' + review.engineCommit, supplement };
       const hash = digest(record);
       const staged = { ...state.staged, [release]: hash };
       const selected = { ...state.selected };
@@ -345,11 +366,13 @@ export function manage(input, dir = store, shippedTable = undefined) {
       // 旧候选带验算时也需在写指针之前复核，避免回退到声称可用的失效记录。
       if (!promote && !record.table.essences && record.review)
         checkReview(record.table, record.review, inspect(record.table));
+      const generation = generationOf(record.table);
+      verifyEngine(version, generation);
       const old = promote ? checkMigration(dir, state, record) : selectedKey(dir, state, version);
       if (old !== hash) publish(dir, 'active.json', { ...state,
         selected: { ...state.selected, [version]: hash }, prior: { ...state.prior, [version]: old },
         disabled: { ...state.disabled, [version]: false } });
-      return { version, hash, previous: old, pin: engineFor(version, !!record.table.essences).commit };
+      return { version, hash, previous: old, pin: engineFor(version, generation).commit };
     }
     if (input.action === 'disable') {
       const version = requestVersion(input);
@@ -380,7 +403,7 @@ export function manage(input, dir = store, shippedTable = undefined) {
     const stagedDiff = input.action === 'diff' && !input.directory && requestVersion(input) === release;
     if (stagedDiff) requireValue(state.staged?.[release], '未找到新版暂存记录');
     const table = stagedDiff ? readRecord(dir, state.staged[release]).table : readTables(input.directory);
-    if (stagedDiff) input = { ...input, source: 'POE2_HTC@' + shippedPin };
+    if (stagedDiff) input = { ...input, source: 'POE2_HTC@' + evidence(table).engineCommit };
     const gaps = inspect(table);
     requireValue(
       typeof input.source === 'string' &&
@@ -400,6 +423,19 @@ export function manage(input, dir = store, shippedTable = undefined) {
       tiers: changes(tiers(reference), tiers(table), key),
       ...gaps,
     };
+    // 在保留历史基准的同时列出同补丁切换前后的信息，包含查询补充。
+    if (stagedDiff) {
+      const active = selectedKey(dir, state, release);
+      /** 按记录摘要读取真实引擎、规则和完整名称清单，供迁移前后对照。 */
+      const describe = (hash) => {
+        const r = readRecord(dir, hash);
+        const pools = [...r.table.bases.items, ...r.supplement?.items ?? []];
+        return { hash, dataHash: digest(r.table), pin: engineFor(release, generationOf(r.table)).commit,
+          rules: r.review?.scope ?? r.review?.scopes ?? null, pools: pools.map(b => b.id),
+          names: pools.flatMap(b => (b.bases ?? []).map(name => b.id + '/' + name)) };
+      };
+      Object.assign(diff, { migration: { before: active ? describe(active) : null, after: describe(state.staged[release]) } });
+    }
     const oldTiers = new Map(tiers(reference).map((t) => [t.id, t]));
     const newTiers = new Map(tiers(table).map((t) => [t.id, t]));
     Object.assign(diff.tiers, {

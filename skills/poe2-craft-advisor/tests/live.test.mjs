@@ -6,12 +6,45 @@ import { tmpdir } from 'node:os';
 import { advise } from '../scripts/advisor.mjs';
 import { live } from '../scripts/live-source.mjs';
 
+import { catalog, resolveItem } from '../scripts/item-catalog.mjs';
+import { market } from '../scripts/market.mjs';
+
 const version = '1.0.0';
 const league = 'Conquerors of Wraeclast';
 const ref = { action: 'reference', version, item: '君王铁锭' };
 const order = { action: 'quote', version, league, items: [{ item: '君王鐵錠', quantity: 2 }] };
 const id = 'sovereign-iron';
 const metadata = 'Metadata/Items/Currency/ConquerorsReforgeWeaponHigh';
+
+/** 核对三语名称、报价身份和异常分组，不依赖真实行情波动。 */
+test('AT-05 九种印记与无效报价隔离', async t => {
+  const dir = mkdtempSync(join(tmpdir(), '印记 行情-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const entries = catalog.filter(e => e.category === 'Forgemarks');
+  assert.equal(new Set(entries.map(e => e.metadata)).size, 9);
+  assert.equal(new Set(entries.map(e => e.id)).size, 9);
+  for (const entry of entries) {
+    for (const name of Object.values(entry.names)) assert.equal(resolveItem(name).entry.id, entry.id);
+  }
+  // 不同材料给定不同价格，换序返回，确认按唯一标识匹配。
+  const feed = { core: { primary: 'divine', rates: { exalted: 100 } },
+    items: entries.map(e => ({ name: e.names.us, category: e.category, id: e.id })),
+    lines: entries.map((e, i) => ({ id: e.id, primaryValue: i + 1 })).reverse() };
+  const q = await live({ ...order, items: entries.map(e => ({ item: e.names.tw, quantity: 2 })) },
+    { dir, fetcher: async () => Response.json(feed) });
+  assert.deepEqual(q.lines.map(x => x.unitDivine), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  // 整表定价不从交易所缓存回填，手动覆盖也不能修改下次请求。
+  const req = { version, league };
+  const raw = { patch: version, league, unit: 'exalt-equivalent', updated: '2026-12-24',
+    prices: { regal: 1 }, forgemarks: { iron: 4, hide: 0, gold: -1, other: 5 } };
+  const r = await market(req, dir, Date.now(), async () => Response.json(raw));
+  assert.deepEqual(r.sheet.forgemarks, { iron: 4 });
+  assert.deepEqual(r.info.invalidForgemarks, ['hide', 'gold', 'other']);
+  const manual = await market({ ...req, overrides: { forgemarks: { hide_greater: 7 } } }, dir);
+  assert.equal(manual.sheet.forgemarks.hide_greater, 7);
+  assert.deepEqual((await market(req, dir)).sheet.forgemarks, { iron: 4 });
+  await assert.rejects(market({ ...req, overrides: { forgemarks: { bogus: 7 } } }, dir), /无效印记/);
+});
 
 /** 按给定语言构造同一物品的最小页面，返回带嵌套标签和干扰信息的测试文本。 */
 function page(lang) {
