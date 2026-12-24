@@ -2,6 +2,13 @@ import { requireValue } from './runtime.mjs';
 
 // 简中、繁中分别取自编年史同一 Metadata 页面。末尾俗称仅用于检索，不作正式译名。
 const rows = [
+  // 同一档位按装备类别使用不同材料，名称与交易键均按三语页面独立核对。
+  ['Scarlet Hide', '猩红之皮', '鮮紅皮革', 'ConquerorsReforgeArmourLow', 'Forgemarks', 'scarlet-hide', '鲜红皮革'],
+  ['Incurable Hide', '无愈之皮', '無救皮革', 'ConquerorsReforgeArmour', 'Forgemarks', 'incurable-hide', '无救皮革'],
+  ['Undying Hide', '不朽之皮', '不死皮革', 'ConquerorsReforgeArmourHigh', 'Forgemarks', 'undying-hide'],
+  ['Vermilion Gold', '赤红之金', '朱紅金錠', 'ConquerorsReforgeJewelleryLow', 'Forgemarks', 'vermilion-gold', '朱红金锭'],
+  ['Auric Gold', '纯黄之金', '燦燿金錠', 'ConquerorsReforgeJewellery', 'Forgemarks', 'auric-gold', '灿耀金锭'],
+  ['Eternal Gold', '永恒之金', '永恆金錠', 'ConquerorsReforgeJewelleryHigh', 'Forgemarks', 'eternal-gold', '永恒金锭'],
   ['Withered Wand', '凋零法杖', '凋零法杖', 'Weapons/OneHandWeapons/Wands/FourWand1', '', ''],
   ['Greater Essence of Sorcery', '强效魔法精华', '高階巫術精髓', 'CurrencyGreaterEssenceCaster', 'Essences', 'greater-essence-of-sorcery', '高阶法术精华', '高阶巫术精髓'],
   ['Exalted Orb', '崇高石', '崇高石', 'CurrencyAddModToRare', 'Currency', 'exalted', '普通崇高石'],

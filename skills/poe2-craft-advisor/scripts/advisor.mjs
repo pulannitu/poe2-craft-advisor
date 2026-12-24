@@ -4,6 +4,8 @@ import { baseline, baselineDir, requestVersion, engineFor, loadEngine, release, 
 import { join } from 'node:path';
 import { manage, snapshot } from './snapshots.mjs';
 import { market } from './market.mjs';
+import { forgeRoutes, markOdds, permissions } from './forgemark.mjs';
+import { essenceCycle } from './essence-cycle.mjs';
 import { live } from './live-source.mjs';
 import { auditPlan, auditStep, describe, limitation, refuse, searchKeys, unavailable } from './coverage.mjs';
 import { extendIndex, itemContext, modFor, modIds, tierIndex } from './items.mjs';
@@ -53,7 +55,7 @@ function routes(context, req, base, start, targets, pricing, keys) {
       'essence', 'essence_lesser', 'essence_normal', 'essence_greater', 'perfect_essence',
       'desecrate', 'desecrate_ancient', 'annul', 'chaos', 'alchemy'])
       if (!keys.has(key)) excluded.add(key);
-    sheet = { ...sheet, omens: {}, bones: {},
+    sheet = { ...sheet, omens: {}, bones: {}, forgemarks: {},
       prices: Object.fromEntries(Object.entries(sheet.prices).filter(([id]) => keys.has(id))) };
   }
   const prices = costs.pricesForBase(optimizer.indexPrices(sheet), base);
@@ -80,6 +82,9 @@ function routes(context, req, base, start, targets, pricing, keys) {
       material !== null && basePrice !== null ? material + p.cost.expectedAttempts * basePrice : null;
     return {
       ...(coverage ? { coverage, priceConfidence: pricing.info.priceConfidence } : {}),
+      ...(context.phase3 ? { retryMode: 'repurchase', onMiss: '重新获取相同起始装备',
+        finalRarity: p.steps.reduce((state, s) => ['transmute', 'augment'].includes(s.currency) ? 'magic' : 'rare', start.rarity),
+        materials: p.steps.flatMap(s => costs.stepPriceParts(prices, s)) } : {}),
       steps: p.steps,
       stepResults: p.result.steps,
       next: p.steps[0] ?? null,
@@ -158,7 +163,18 @@ function sale(req, plan, start, targets) {
 /** 对当前请求执行查询或求解，复用外层提供的同一份行情。 */
 async function craft(ctx, req, getPricing) {
   const { engine, optimizer, data } = ctx;
-  const item = itemContext(engine, data, req);
+  // 第三代逐项校验输入，避免拼错权限或目标字段后静默改变计算。
+  if (ctx.phase3 && req.action !== 'lookup') {
+    const allowed = new Set(['action', 'name', 'version', 'region', 'league', 'base', 'level', 'rarity', 'text',
+      'affixes', 'targets', 'currency', 'orbTier', 'mechanisms', 'marks', 'replaceable', 'finish', 'exclude',
+      'budget', 'basePrice', 'maxMillis', 'refresh', 'offline', 'overrides', 'sale', 'candidates']);
+    for (const key of Object.keys(req)) requireValue(allowed.has(key), '未知或尚未核验的参数 ' + key);
+    requireValue(Array.isArray(req.targets) && req.targets.every(t => typeof t === 'string' ||
+      (t && typeof t.mod === 'string' && Object.keys(t).every(k => ['mod', 'tier'].includes(k)))), '未知目标字段');
+  }
+  const cycle = ctx.phase3 && ['plan', 'value'].includes(req.action) &&
+    Array.isArray(req.mechanisms) && req.mechanisms.includes('essenceCycle');
+  const item = itemContext(engine, data, req, cycle);
   const { base, start, unresolved, lookupOnly } = item;
   const { base: unused, ...state } = start;
   const common = { base: base.id, state, unresolved, limits: engine.limitsOf(base) };
@@ -210,6 +226,12 @@ async function craft(ctx, req, getPricing) {
     const reason = limitation(ctx, req, item, targets);
     if (reason) refuse(reason);
   }
+  // 单步印记不依赖定价，也不受普通添加的单目标和空槽条件限制。
+  if (ctx.phase3) {
+    const ids = permissions(ctx, req, start, targets);
+    if (req.action === 'probability' && req.currency === 'forgemark')
+      return { ...common, ...markOdds(ctx, req, start, targets, ids) };
+  }
   // 指定的一次普通加词缀操作完全由引擎算概率，无需行情表。
   if (req.action === 'probability') {
     requireValue(targets.length === 1, '一次加词缀请指定一个目标');
@@ -246,6 +268,8 @@ async function craft(ctx, req, getPricing) {
       ['Tablets_ritual', 'Tablets_overseer', 'Tablets_temple'].includes(base.id),
       '请选择已建模的三类碑牌'
     );
+  if (ctx.phase3 && (req.mechanisms?.length || req.finish !== undefined))
+    return advanced(ctx, req, common, start, targets, getPricing);
   // 普通路线不能拆除现有词缀。把已保留项也交给优化器，避免它尝试无效的移除分支。
   let routeTargets = targets;
   if (ctx.shipped) {
@@ -302,6 +326,89 @@ async function craft(ctx, req, getPricing) {
   return { ...common, ...result, ...(req.action === 'value' ? { valuation: value } : {}) };
 }
 
+/** 分别求解保留、印记与同件循环路线，按证据和重试方式返回独立可行解。 */
+async function advanced(ctx, req, common, start, targets, getPricing) {
+  const { engine, data } = ctx;
+  const maxMillis = req.maxMillis ?? 2000;
+  requireValue(Number.isSafeInteger(maxMillis) && maxMillis >= 1 && maxMillis <= 60000, '搜索时间为 1 至 60000 毫秒');
+  if (req.basePrice !== undefined) amount(req.basePrice, '底材价');
+  if (req.budget !== undefined) amount(req.budget, '通货预算');
+  const pricing = await getPricing();
+  const deadline = performance.now() + maxMillis;
+  const report = { reasons: new Set(), truncated: false, evaluated: 0 };
+  const plans = [];
+  // 仅展示尚未获授权的候选项，不把清单传给求解器当作替换许可。
+  const placed = [...start.prefixes, ...start.suffixes];
+  const markable = req.mechanisms?.includes('forgemark') && start.rarity === 'rare' &&
+    ctx.rules.forgemarkMaterialFor(start.base.category) && !placed.some(x => x.fractured || x.desecrated)
+    ? placed.filter(x => !targets.some(t => t.modId === x.modId)).map(x => x.modId) : [];
+  // 单独运行必保路线，特殊工艺失败时也不影响普通结果。
+  try {
+    requireValue(!start.desecrated, '已有亵渎词缀，仅评估同件循环');
+    const held = [...start.prefixes, ...start.suffixes];
+    const keep = [];
+    for (const x of held) {
+      const wanted = targets.find(t => t.modId === x.modId);
+      if (!wanted) keep.push({ mod: x.modId });
+      else requireValue(tierIndex(data.mods.get(x.modId), x.tierName) >= wanted.minTierIndex, '普通添加不能替换低阶目标');
+    }
+    const goal = targetsFor(engine, data, start.base, start, [...req.targets, ...keep]);
+    const keys = searchKeys(ctx, req, start);
+    // 只差一次添加时，先排除会停在魔法阶段的增幅，防止较便宜的魔法终态挤掉富豪。
+    if (req.finish === 'rare' && start.rarity === 'magic' && goal.length === held.length + 1)
+      for (const k of keys) if (k.startsWith('augment')) keys.delete(k);
+    const ordinary = routes(ctx, req, start.base, start, goal, pricing, keys);
+    report.evaluated += ordinary.plansEvaluated;
+    report.truncated ||= ordinary.search === 'truncated';
+    plans.push(...ordinary.plans.filter(p => req.finish !== 'rare' || p.finalRarity === 'rare'));
+    if (!plans.length) report.reasons.add('无符合终点或报价要求的普通路线');
+  } catch (error) {
+    report.reasons.add(error.message);
+  }
+  // 每项机制都从原始物品出发，不假设上一步随机揭示已经成功。
+  for (const mechanism of req.mechanisms ?? []) {
+    if (performance.now() >= deadline) { report.truncated = true; break; }
+    try {
+      if (mechanism === 'forgemark') plans.push(...forgeRoutes(ctx, req, start, targets, pricing, deadline, report));
+      if (mechanism === 'essenceCycle') {
+        report.evaluated++;
+        plans.push(essenceCycle(ctx, req, start, targets, pricing, deadline));
+      }
+    } catch (error) {
+      if (performance.now() >= deadline) report.truncated = true;
+      report.reasons.add(error.message);
+    }
+  }
+  // 只在相同可信度和重试模型内比较价格，单独保留各组代表供估值。
+  const groups = new Map();
+  for (const plan of plans) {
+    const key = plan.coverage.confidence + '/' + plan.retryMode;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(plan);
+  }
+  const ordered = [], byModel = {};
+  for (const [key, group] of groups) {
+    group.sort((a, b) => (a.expectedIncludingBases ?? a.expectedCurrency ?? Infinity) -
+      (b.expectedIncludingBases ?? b.expectedCurrency ?? Infinity));
+    ordered.push(...group);
+    const best = group[0];
+    const value = sale({ ...req, shipped: true }, best, start, targets);
+    const remaining = { ...engine.limitsOf(start.base) };
+    for (const side of ['prefixes', 'suffixes']) {
+      remaining[side] -= best.onSuccess?.[side].length ?? new Set([...start[side].map(x => x.modId),
+        ...targets.filter(t => data.mods.get(t.modId).type === side.slice(0, -2)).map(t => t.modId)]).size;
+    }
+    byModel[key] = { ...value, openSlotsUpper: { prefixes: remaining.prefixes, suffixes: remaining.suffixes } };
+  }
+  const best = ordered[0];
+  const reasons = [...report.reasons];
+  return { ...common, plans: ordered, groups: [...groups.keys()], markable, rejected: reasons, plansEvaluated: report.evaluated,
+    search: report.truncated ? 'truncated' : 'complete-in-model',
+    searchScope: '仅在相同证据和重试模型内比较，候选不保证全局最优',
+    coverage: best?.coverage ?? unavailable(reasons.join('；') || '搜索截断或无合法路线'),
+    ...(req.action === 'value' ? { valuations: byModel, valuation: Object.values(byModel)[0] ?? null } : {}) };
+}
+
 /** 加载并验证版本，按请求调用对应功能，返回可序列化结果。 */
 export async function advise(req, marketDir = undefined, snapshotDir = undefined) {
   requireValue(req && (!req.region || req.region === 'international'), '当前仅支持国际服');
@@ -309,7 +416,6 @@ export async function advise(req, marketDir = undefined, snapshotDir = undefined
   if (req.action === 'reference' || req.action === 'quote') return live(req);
   if (['diff', 'import', 'rollback', 'disable', 'promote'].includes(req.action)) {
     verifyEngine();
-    if (req.action === 'promote') verifyEngine(release, true);
     return manage(req, snapshotDir);
   }
   requireValue(
@@ -317,15 +423,16 @@ export async function advise(req, marketDir = undefined, snapshotDir = undefined
     '未知 action'
   );
   // 先选快照，再根据其补丁选择受信任的固定提交，禁止从请求加载任意源码。
-  const { table, ref, modelled, review, reason, shipped, supplement } = snapshot(requestVersion(req), snapshotDir);
-  const [engine, optimizer, costs] = await loadEngine(table.mods.patch, shipped);
+  const { table, ref, modelled, review, reason, shipped, supplement, generation = 0 } = snapshot(requestVersion(req), snapshotDir);
+  const [engine, optimizer, costs, rules, removers] = await loadEngine(table.mods.patch, generation);
   const data = engine.indexPatch(table.mods, table.bases);
   if (shipped) extendIndex(data, supplement, table.essences);
-  const ctx = { shipped, engine, optimizer, costs, data, modelled, review };
+  const ctx = { shipped, phase3: generation === 3, engine, optimizer, costs, data, modelled, review, rules, removers };
   const header = {
     region: 'international',
     version: data.patch,
-    pin: engineFor(data.patch, shipped).commit,
+    pin: engineFor(data.patch, generation).commit,
+    ...(generation === 1 || generation === 2 ? { historicalRules: '旧代规则，未包含第三阶段最低词缀等级修正' } : {}),
     sourceBuild: table.mods.sourceBuild,
     source: ref,
     warning: data.patch === baseline ? '历史版本 0.5.0，不能用于当前赛季' : undefined,
@@ -336,6 +443,11 @@ export async function advise(req, marketDir = undefined, snapshotDir = undefined
       ? { dataHash: review.dataHash, rulesEvidence: review.rulesEvidence, regressionEvidence: review.regressionEvidence }
       : review,
   };
+  // 在分发前拦截旧代和查询动作不支持的选项，不能静默套用其他代次。
+  if (req.action === 'lookup' || !ctx.phase3)
+    requireValue(req.currency !== 'forgemark' && req.overrides?.forgemarks === undefined &&
+      [req.marks, req.mechanisms, req.replaceable, req.finish].every(x => x === undefined),
+      '此选项需要第三阶段概率或规划请求');
   // 只开放可严格限制的计算，避免优化器和比较子请求绕过范围检查。
   if (data.patch === release && !shipped) {
     requireValue(['lookup', 'probability'].includes(req.action),
@@ -351,6 +463,9 @@ export async function advise(req, marketDir = undefined, snapshotDir = undefined
   /** 执行单个候选并为新版失败附加可用范围，旧版保持原有错误约定。 */
   const run = async (input) => {
     try {
+      if (!ctx.phase3) requireValue(input.currency !== 'forgemark' && input.overrides?.forgemarks === undefined &&
+        [input.marks, input.mechanisms, input.replaceable, input.finish].every(x => x === undefined),
+        '此选项需要第三阶段快照');
       return await craft(ctx, input, getPricing);
     } catch (error) {
       if (shipped && !error.coverage) error.coverage = unavailable(error.message);
@@ -360,12 +475,17 @@ export async function advise(req, marketDir = undefined, snapshotDir = undefined
   // 一个比较请求只读取一次行情；候选的交易联盟、预算和币价沿用外层输入。
   if (req.action === 'compare') {
     requireValue(Array.isArray(req.candidates) && req.candidates.length, '需要半成品候选');
+    requireValue(req.replaceable === undefined && req.marks === undefined, '替换权限需逐候选提供');
     const candidates = [];
     for (const c of req.candidates) {
       for (const key of ['region', 'version', 'league', 'overrides', 'refresh', 'offline', 'budget', 'market', 'pin', 'engineCommit'])
         requireValue(c[key] === undefined, '候选中的行情字段应放在外层 ' + key);
       try {
+        requireValue(c.finish === undefined && (c.mechanisms === undefined || (Array.isArray(c.mechanisms) &&
+          c.mechanisms.every(m => Array.isArray(req.mechanisms) && req.mechanisms.includes(m)))), '候选不能扩大机制或修改终点');
         const input = { ...req, ...c, action: 'value' };
+        // 即使候选只选择普通路线，也要与其余候选使用同一种分组格式。
+        if (ctx.phase3 && req.mechanisms?.length) input.finish ??= 'any';
         if (shipped) {
           requireValue([req.exclude, c.exclude].every((v) => v === undefined || Array.isArray(v)),
             'exclude 需要通货键数组');
@@ -384,6 +504,18 @@ export async function advise(req, marketDir = undefined, snapshotDir = undefined
         rankings[confidence] = candidates.flatMap((c, index) =>
           c.coverage?.confidence === confidence && Number.isFinite(c.valuation?.margin)
             ? [{ index, name: c.name, margin: c.valuation.margin }] : []).sort((a, b) => b.margin - a.margin);
+      }
+      // 扩展路线按重试模型单独排名，只有总成本和售价齐备的项才参与。
+      if (ctx.phase3 && (req.mechanisms?.length || req.finish !== undefined)) {
+        const byModel = {};
+        for (const [index, row] of candidates.entries()) {
+          for (const [key, value] of Object.entries(row.valuations ?? {})) {
+            if (Number.isFinite(value.margin))
+              (byModel[key] ??= []).push({ index, name: row.name, margin: value.margin });
+          }
+        }
+        for (const rows of Object.values(byModel)) rows.sort((a, b) => b.margin - a.margin);
+        return { ...header, market: (await pricing)?.info, candidates, rankings: byModel };
       }
       return { ...header, market: (await pricing)?.info, candidates, rankings };
     }

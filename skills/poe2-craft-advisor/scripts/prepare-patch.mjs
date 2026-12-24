@@ -243,9 +243,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
     await prepare(process.argv[2], process.argv.includes('--download'))));
 
 /** 从固定检出目录准备新版四表，将已核对的结构表暂存到指定快照目录并返回摘要。 */
-export function prepareShipped(snapshotDir = undefined) {
-  verifyEngine(release, true);
-  const { directory } = engineFor(release, true);
+export function prepareShipped(snapshotDir = undefined, generation = 3) {
+  // 旧代仅用于复现和回退，正常安装总是暂存当前代次。
+  requireValue([2, 3].includes(generation), '未知发布代次');
+  verifyEngine(release, generation);
+  const { directory } = engineFor(release, generation);
   const dir = join(directory, 'data/patches', release);
   const bases = json(join(dir, 'base_items.json'));
   const mods = json(join(dir, 'mods.json'));
@@ -267,7 +269,7 @@ export function prepareShipped(snapshotDir = undefined) {
         lookup.get(id).tiers.every((t) => t.weight === 0)), '精华映射错误 ' + essence.name);
     }
   }
-  return manage({ action: 'stage' }, snapshotDir, {
+  return manage({ action: 'stage', generation }, snapshotDir, {
     bases: { ...bases, sourceBuild: build }, mods: { ...mods, sourceBuild: build }, essences,
   });
 }

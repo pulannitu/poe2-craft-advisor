@@ -86,7 +86,8 @@ function createReader(req, env) {
     const db = origin === 'https://poe2db.tw';
     requireValue(db || origin === 'https://poe.ninja', '未支持的资料来源');
     const now = env.now ?? Date.now();
-    const key = digest([1, release, url]);
+    // 原印记分类缓存只包含铁锭，扩展目录后单独更新这个分类的缓存版本。
+    const key = digest([url.endsWith('&type=Forgemarks') ? 2 : 1, release, url]);
     const throttle = digest(['retry', origin]);
     const old = cached(dir, key, now);
     const source = { url, fetchedAt: old ? new Date(old.at).toISOString() : null };

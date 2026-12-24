@@ -51,7 +51,12 @@ export function limitation(ctx, req, item, targets = []) {
     return '符文槽位、预兆、骨材、精华替换和特殊物品状态未核验';
   // 特殊来源既不能作为随机目标，也不能混入已有物品的家族排除。
   const placed = [...start.prefixes, ...start.suffixes];
-  if (start.desecrated || [...placed, ...targets].some((x) => ctx.data.mods.get(x.modId)?.source !== 'normal'))
+  const cycle = ctx.phase3 && ['plan', 'value'].includes(req.action) &&
+    Array.isArray(req.mechanisms) && req.mechanisms.includes('essenceCycle');
+  if ((!cycle && start.desecrated) || [...placed, ...targets].some((x) => {
+    const source = ctx.data.mods.get(x.modId)?.source;
+    return source !== 'normal' && !(cycle && source === 'desecrated' && x.desecrated === true);
+  }))
     return '精华、完美精华或亵渎只支持来源查询，尚未验证替换和消耗';
   if (req.affixes?.some((a) => Object.keys(a).some((k) => !['mod', 'tier', 'fractured', 'desecrated'].includes(k)) ||
       ['fractured', 'desecrated'].some((k) => a[k] !== undefined && typeof a[k] !== 'boolean')))
@@ -63,22 +68,37 @@ export function limitation(ctx, req, item, targets = []) {
 
 /** 枚举指定状态下能抽到的每个阶级，返回分子、分母、未知项和来源，绝不删除未知项后求值。 */
 function reachable(ctx, item, currency, tier, target = undefined) {
-  const { data, engine } = ctx;
+  const { engine } = ctx;
   const floor = floors[currency]?.[strengths.indexOf(tier)];
   requireValue(floor !== undefined && floor === engine.CURRENCY_FLOOR[currency][tier], '通货门槛未经核验');
+  const magic = currency === 'transmute' || currency === 'augment';
+  return drawWeights(ctx, item, floor, target, { magic });
+}
+
+/** 按当前物品、门槛、目标和方向独立累加抽取权重，返回完整分母和缺失原因。 */
+export function drawWeights(ctx, item, floor, target, { magic = false, bone = false, constrainTo = '' } = {}) {
+  const { data, engine } = ctx;
   const occupied = engine.itemFamilies(data, item);
   const limits = engine.limitsOf(item.base);
-  const magic = currency === 'transmute' || currency === 'augment';
   const sources = new Set(), unknown = [];
   let denominator = 0, numerator = 0;
   // 魔法物品每侧只有一个槽位。富豪与崇高使用稀有物品的实际上限。
   for (const side of ['prefixes', 'suffixes']) {
     if (item[side].length >= (magic ? 1 : limits[side])) continue;
-    for (const id of item.base.pools.normal[side]) {
+    if (constrainTo && !side.startsWith(constrainTo)) continue;
+    const ids = [...item.base.pools.normal[side], ...(bone ? item.base.pools.desecrated[side] : [])];
+    for (const id of ids) {
       const mod = data.mods.get(id);
       if (engine.excluded(mod, occupied)) continue;
+      // 第三代按单个词缀保留最高可用级。未知权重若可能改变回退等级也要拦截。
+      let minimum = floor;
+      if (ctx.phase3 && floor > 0 && floor <= item.level) {
+        const eligible = mod.tiers.filter(t => t.ilvl <= item.level);
+        const best = Math.max(-1, ...eligible.filter(t => t.weight > 0 && weightSource(id, t)).map(t => t.ilvl));
+        minimum = Math.min(floor, Math.max(0, best));
+      }
       for (const [i, row] of mod.tiers.entries()) {
-        if (row.ilvl < floor || row.ilvl > item.level) continue;
+        if (row.ilvl < minimum || row.ilvl > item.level) continue;
         const source = weightSource(id, row);
         if (!source) {
           unknown.push(id + '/' + row.name);

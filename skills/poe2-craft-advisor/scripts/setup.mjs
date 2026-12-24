@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 
 // 在临时目录检出固定提交，防止下载中断影响下次启动。
 /** 安装指定版本的固定引擎，验证通过才发布，返回实际提交号。 */
-function install(version, shipped = false) {
+function install(version, shipped = 0) {
   const { commit, directory } = engineFor(version, shipped);
   if (!existsSync(directory)) {
     const parent = dirname(directory);
@@ -35,6 +35,7 @@ function install(version, shipped = false) {
 }
 // 重复安装时也检查提交，以免本地修改悄悄改变概率。
 for (const version of [baseline, release]) console.log(version + ' 已就绪 ' + install(version));
-console.log('1.0.0 主分支固定引擎已就绪 ' + install(release, true));
+console.log('1.0.0 第二阶段引擎已就绪 ' + install(release, 2));
+console.log('1.0.0 第三阶段引擎已就绪 ' + install(release, 3));
 // 只登记显式版本，已有用户需按摘要主动切换。
 console.log(JSON.stringify(prepareShipped()));
